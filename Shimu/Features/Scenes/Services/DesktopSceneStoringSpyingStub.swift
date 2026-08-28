@@ -5,6 +5,10 @@ actor DesktopSceneStoringSpyingStub: DesktopSceneStoring {
     private var saveError: DesktopSceneStoreError?
     private(set) var savedBatches: [[DesktopScene]] = []
 
+    init(scenes: [DesktopScene] = []) {
+        scenesToLoad = scenes
+    }
+
     func configureLoad(scenes: [DesktopScene], error: DesktopSceneStoreError? = nil) {
         scenesToLoad = scenes
         loadError = error
@@ -26,4 +30,3 @@ actor DesktopSceneStoringSpyingStub: DesktopSceneStoring {
     }
 }
 #endif
-

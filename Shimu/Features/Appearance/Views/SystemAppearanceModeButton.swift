@@ -24,6 +24,7 @@ struct SystemAppearanceModeButton: View {
         .disabled(appModel.isGlobalSystemWriteInProgress)
         .accessibilityValue(isSelected ? "当前模式" : "")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("appearance.\(mode.rawValue)")
     }
 
     private func requestModeChange() {

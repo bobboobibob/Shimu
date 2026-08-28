@@ -2,7 +2,21 @@ import SwiftUI
 
 @main
 struct ShimuApp: App {
-    @State private var appModel = ShimuAppModel.live()
+    @State private var appModel: ShimuAppModel
+
+    init() {
+        let model = ShimuAppModel.live()
+        _appModel = State(initialValue: model)
+
+        #if DEBUG
+        if ShimuUITestConfiguration.isEnabled {
+            Task { @MainActor in
+                await Task.yield()
+                ShimuUITestWindowController.shared.show(appModel: model)
+            }
+        }
+        #endif
+    }
 
     var body: some Scene {
         MenuBarExtra("时幕", systemImage: "photo.on.rectangle") {

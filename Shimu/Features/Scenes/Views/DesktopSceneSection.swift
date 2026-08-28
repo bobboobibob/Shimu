@@ -10,6 +10,7 @@ struct DesktopSceneSection: View {
             HStack(spacing: 8) {
                 Label("组合", systemImage: "rectangle.3.group")
                     .font(.headline)
+                    .accessibilityIdentifier("scene.section")
 
                 Spacer(minLength: 0)
 
@@ -82,4 +83,3 @@ struct DesktopSceneSection: View {
         }
     }
 }
-

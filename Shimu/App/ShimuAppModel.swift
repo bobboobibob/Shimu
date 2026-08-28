@@ -90,6 +90,12 @@ final class ShimuAppModel {
     }
 
     static func live() -> ShimuAppModel {
+        #if DEBUG
+        if let scenario = ShimuUITestConfiguration.scenario {
+            return uiTestModel(scenario: scenario)
+        }
+        #endif
+
         let resourceAccess = LiveSecurityScopedResourceAccess()
         let wallpaperLibrary = WallpaperLibraryService(
             bookmarkStore: WallpaperFolderBookmarkStore(),
@@ -493,4 +499,84 @@ final class ShimuAppModel {
     private func mappedSceneStoreError(_ error: any Error) -> DesktopSceneStoreError {
         error as? DesktopSceneStoreError ?? .writeFailed
     }
+
+    #if DEBUG
+    private static func uiTestModel(scenario: String) -> ShimuAppModel {
+        let item = WallpaperItem.fixture(
+            url: URL(fileURLWithPath: "/tmp/wallpaper-1.jpg")
+        )
+        let scene = DesktopScene.fixture(name: "工作", wallpaperDisplayName: item.displayName)
+        let wallpaperApplier = DesktopWallpaperApplyingSpyingStub()
+        let resourceAccess = SecurityScopedResourceAccessingSpyingStub()
+        let library = WallpaperLibraryLoadingSpyingStub()
+        library.restoreResultToReturn = .loaded(folderName: "测试壁纸", items: [item])
+        let appearance = SystemAppearanceServicingSpyingStub()
+        appearance.currentModeToReturn = .light
+        let explanationStore = AppearanceAutomationExplanationStoringSpyingStub()
+        explanationStore.hasExplained = true
+        let sceneStore = DesktopSceneStoringSpyingStub(scenes: [scene])
+        let sceneApplier = DesktopSceneApplyingSpyingStub()
+        let previewLoader = DesktopScenePreviewLoadingSpyingStub()
+        if let image = uiTestPreviewImage() {
+            previewLoader.resultToReturn = .available(
+                image: image,
+                refreshedBookmark: nil
+            )
+        }
+        let model = ShimuAppModel(
+            wallpaperApplier: wallpaperApplier,
+            resourceAccess: resourceAccess,
+            wallpaperLibrary: library,
+            systemAppearance: appearance,
+            appearanceExplanationStore: explanationStore,
+            appearanceAnnouncer: AppearanceChangeAnnouncingSpyingStub(),
+            desktopSceneStore: sceneStore,
+            desktopSceneBookmarker: DesktopSceneBookmarkingSpyingStub(),
+            desktopSceneApplier: sceneApplier,
+            desktopScenePreviewLoader: previewLoader,
+            now: { Date(timeIntervalSinceReferenceDate: 500) }
+        )
+
+        model.hasRestoredWallpaperLibrary = true
+        model.hasLoadedDesktopScenes = true
+        model.systemAppearanceMode = .light
+
+        switch scenario {
+        case "onboarding":
+            model.wallpaperLibraryState = .noFolder
+            model.desktopScenes = []
+        case "permissionDenied":
+            model.wallpaperLibraryState = .loaded(folderName: "测试壁纸", items: [item])
+            model.desktopScenes = [scene]
+            appearance.currentModeErrorToThrow = .permissionDenied
+            model.appearanceError = .permissionDenied
+            model.failedAppearanceMode = .dark
+        case "sceneUnavailable":
+            model.wallpaperLibraryState = .loaded(folderName: "测试壁纸", items: [item])
+            model.desktopScenes = [scene]
+            model.unavailableSceneIDs = [scene.id]
+            previewLoader.resultToReturn = .unavailable
+        default:
+            model.wallpaperLibraryState = .loaded(folderName: "测试壁纸", items: [item])
+            model.desktopScenes = [scene]
+        }
+        return model
+    }
+
+    private static func uiTestPreviewImage() -> CGImage? {
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let context = CGContext(
+            data: nil,
+            width: 4,
+            height: 4,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )
+        context?.setFillColor(CGColor(red: 0.2, green: 0.4, blue: 0.8, alpha: 1))
+        context?.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+        return context?.makeImage()
+    }
+    #endif
 }

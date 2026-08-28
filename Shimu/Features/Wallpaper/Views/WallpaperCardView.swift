@@ -11,6 +11,10 @@ struct WallpaperCardView: View {
     let isApplying: Bool
     let thumbnailService: WallpaperThumbnailService
 
+    private var accessibilityName: String {
+        item.url.deletingPathExtension().lastPathComponent
+    }
+
     var body: some View {
         VStack(spacing: 6) {
             Button(action: applyWallpaper) {
@@ -57,13 +61,16 @@ struct WallpaperCardView: View {
             .buttonStyle(.plain)
             .frame(minHeight: 44)
             .disabled(isApplying)
-            .accessibilityLabel(item.displayName)
+            .accessibilityLabel("\(accessibilityName) 壁纸") // [VERIFY] 保留可识别的文件名并去掉扩展名噪音
+            .accessibilityInputLabels([item.displayName, accessibilityName])
             .accessibilityValue(isSelected ? "当前壁纸" : "")
             .accessibilityAddTraits(isSelected ? .isSelected : [])
+            .accessibilityIdentifier("wallpaper.card.\(item.displayName)")
 
             Button("存为组合", systemImage: "plus.rectangle.on.rectangle", action: createScene)
                 .frame(minHeight: 44)
                 .disabled(isApplying)
+                .accessibilityIdentifier("wallpaper.scene.create.\(item.displayName)")
         }
         .task(id: item.thumbnailCacheKey) {
             let image = await thumbnailService.thumbnail(for: item, maxPixelSize: 400)

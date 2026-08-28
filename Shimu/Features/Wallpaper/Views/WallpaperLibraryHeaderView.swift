@@ -35,6 +35,9 @@ struct WallpaperLibraryHeaderView: View {
                     isImporterPresented: $isSingleImageImporterPresented
                 )
             }
+            .accessibilityIdentifier("wallpaper.source.menu")
+            .accessibilityAction(named: "选择壁纸文件夹", presentFolderImporter)
+            .accessibilityAction(named: "选择单张壁纸", presentSingleImageImporter)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
@@ -43,5 +46,8 @@ struct WallpaperLibraryHeaderView: View {
     private func presentFolderImporter() {
         isFolderImporterPresented = true
     }
-}
 
+    private func presentSingleImageImporter() {
+        isSingleImageImporterPresented = true
+    }
+}

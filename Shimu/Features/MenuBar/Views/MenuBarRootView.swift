@@ -11,6 +11,7 @@ struct MenuBarRootView: View {
                 Label("时幕", systemImage: "photo.on.rectangle")
                     .font(.title2)
                     .bold()
+                    .accessibilityIdentifier("shimu.root")
 
                 Text("从自己的图库快速切换桌面壁纸")
                     .font(.body)
@@ -31,7 +32,8 @@ struct MenuBarRootView: View {
 
             WallpaperLibraryView()
         }
-        .frame(width: 420, height: 560)
+        .frame(width: 420)
+        .frame(minHeight: 560, idealHeight: 620, maxHeight: 720)
         .alert(
             appModel.presentedError?.title ?? "无法应用壁纸",
             isPresented: $appModel.isPresentingError

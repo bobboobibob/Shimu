@@ -7,6 +7,9 @@ actor WallpaperThumbnailService {
 
     #if DEBUG
     private(set) var decodeCount = 0
+
+    var cacheCountLimit: Int { cache.countLimit }
+    var cacheCostLimit: Int { cache.totalCostLimit }
     #endif
 
     init() {

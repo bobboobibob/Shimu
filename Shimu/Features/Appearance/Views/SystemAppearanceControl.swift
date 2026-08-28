@@ -42,6 +42,7 @@ struct SystemAppearanceControl: View {
                         .foregroundStyle(.secondary)
                     Button("重试", systemImage: "arrow.clockwise", action: retry)
                         .frame(minHeight: 44)
+                        .accessibilityIdentifier("appearance.retry")
                 }
             }
         }

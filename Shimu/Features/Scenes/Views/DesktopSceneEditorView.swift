@@ -15,6 +15,7 @@ struct DesktopSceneEditorView: View {
             Form {
                 TextField("组合名称", text: $draft.name)
                     .focused($isNameFocused)
+                    .accessibilityIdentifier("scene.editor.name")
 
                 LabeledContent("名称长度", value: "\(draft.normalizedName.count)/40")
 
@@ -45,15 +46,24 @@ struct DesktopSceneEditorView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消", action: dismiss.callAsFunction)
+                        .accessibilityIdentifier("scene.editor.cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存", action: save)
                         .disabled(!draft.isValid)
+                        .accessibilityIdentifier("scene.editor.save")
                 }
             }
         }
-        .frame(width: 380, height: 280)
-        .onAppear { isNameFocused = true }
+        .frame(
+            minWidth: 380,
+            idealWidth: 420,
+            maxWidth: 520,
+            minHeight: 280,
+            idealHeight: 340,
+            maxHeight: 520
+        )
+        .onAppear(perform: focusNameFieldIfNeeded)
     }
 
     private func save() {
@@ -63,5 +73,11 @@ struct DesktopSceneEditorView: View {
             }
         }
     }
-}
 
+    private func focusNameFieldIfNeeded() {
+        #if DEBUG
+        guard !ShimuUITestConfiguration.isEnabled else { return }
+        #endif
+        isNameFocused = true
+    }
+}

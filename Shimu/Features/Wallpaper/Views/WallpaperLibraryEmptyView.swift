@@ -7,16 +7,27 @@ struct WallpaperLibraryEmptyView: View {
     @Binding var isFolderImporterPresented: Bool
 
     var body: some View {
-        ContentUnavailableView {
-            Label(title, systemImage: systemImage)
-        } description: {
+        VStack(spacing: 12) {
+            Image(systemName: systemImage)
+                .font(.largeTitle)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+
+            Text(title)
+                .font(.headline)
+
             Text(message)
-        } actions: {
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+
             Button("选择壁纸文件夹", systemImage: "folder.badge.plus") {
                 isFolderImporterPresented = true
             }
             .frame(minHeight: 44)
+            .accessibilityIdentifier("wallpaper.folder.choose.empty")
         }
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
-

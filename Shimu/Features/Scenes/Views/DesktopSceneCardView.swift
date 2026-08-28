@@ -50,6 +50,7 @@ struct DesktopSceneCardView: View {
             .accessibilityHint(isUnavailable ? "可编辑或删除这个组合" : "应用壁纸和系统外观")
             .accessibilityAction(named: "编辑组合", editScene)
             .accessibilityAction(named: "删除组合", requestDeletion)
+            .accessibilityIdentifier("scene.card.\(scene.id.uuidString)")
 
             Menu("组合操作", systemImage: "ellipsis.circle") {
                 Button("编辑组合", systemImage: "pencil", action: editScene)
@@ -57,6 +58,9 @@ struct DesktopSceneCardView: View {
             }
             .disabled(appModel.isGlobalSystemWriteInProgress)
             .accessibilityInputLabels(["\(scene.name)组合操作", "组合操作"])
+            .accessibilityAction(named: "编辑组合", editScene)
+            .accessibilityAction(named: "删除组合", requestDeletion)
+            .accessibilityIdentifier("scene.menu.\(scene.id.uuidString)")
         }
         .padding(8)
         .background(.quaternary, in: .rect(cornerRadius: 10))

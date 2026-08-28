@@ -1,0 +1,94 @@
+# 时幕 Developer ID 发布检查清单
+
+## 发布边界
+
+- 仅用于 Developer ID 官网直接分发，不用于 Mac App Store。
+- 不创建 DMG；首个可分发产物为公证并 stapled 的 `Shimu.app`，外层可使用 ZIP。
+- 不在仓库保存 Team ID、Apple ID、证书、私钥、API Key 或公证凭据。
+- 未完成真实签名、公证和另一台 Mac 的 Gatekeeper 验证前，不得声称“可公开分发”。
+
+## 1. 干净工作区和自动化
+
+```bash
+rtk git status --short --branch
+rtk xcodebuild -project Shimu.xcodeproj -scheme Shimu -destination 'platform=macOS' -derivedDataPath /tmp/ShimuDerivedData-Step5 CODE_SIGNING_ALLOWED=NO build
+rtk xcodebuild -project Shimu.xcodeproj -scheme Shimu -destination 'platform=macOS' -derivedDataPath /tmp/ShimuDerivedData-Step5 -only-testing:ShimuTests CODE_SIGNING_ALLOWED=NO test
+rtk xcodebuild -project Shimu.xcodeproj -scheme Shimu -destination 'platform=macOS' -derivedDataPath /tmp/ShimuDerivedData-Step5 -only-testing:ShimuUITests test
+rtk xcodebuild -project Shimu.xcodeproj -scheme Shimu -configuration Release -destination 'platform=macOS' -derivedDataPath /tmp/ShimuDerivedData-Release CODE_SIGNING_ALLOWED=NO build
+```
+
+所有命令必须成功；测试结果必须通过 `xcresulttool get test-results summary` 回读，不能只根据退出码宣称通过。
+
+macOS UI 测试还必须真实运行，只有 `build-for-testing` 成功不等于 XCUITest 通过。如果当前 Xcode 持续报告 `DebuggerVersionStore` 或 `no debugger version`，停止 UI 测试并修复／重装对应 Xcode 或 LLDB 组件后重跑；不得把“UI 测试已编译”写成“无障碍审计已通过”。
+
+当前验证记录（2026-08-28）：默认 Xcode 26.6 能完成 UI test build，但在启动前受 `DebuggerVersionStore/no debugger version` 阻塞；同一源码改用本机 Xcode 27 beta 后，5 个状态无障碍审计和 1 个关键流程测试共 6 项全部通过，结果包为 `/tmp/Shimu-Step5-AllUI-Final-3.xcresult`。测试框架另报告 2 条 `[Internal]` QoS priority-inversion runtime warning，未关联到测试失败或应用源码。全量单元测试 60 项、参数化运行 63 次通过，结果包为 `/tmp/Shimu-Step5-Unit-Final-2.xcresult`；无签名 Release build 同轮通过。以上 `/tmp` 路径都是临时证据，不属于发布物。
+
+UI 审计只过滤精确匹配的框架伪元素：`NSHostingController` 根容器、SwiftUI sheet 容器、模态弹窗背后的不可操作主窗口控件、系统 Touch Bar 镜像，以及已由可读子按钮覆盖的布局容器。菜单和场景操作另外通过实际点击流程验证；这些过滤不能替代 VoiceOver、Voice Control 和 Full Keyboard Access 的真实 Mac 验收。
+
+## 2. 签名前置条件
+
+```bash
+rtk security find-identity -v -p codesigning
+rtk asc auth status
+```
+
+必须同时满足：
+
+- Keychain 中存在有效的 `Developer ID Application` 身份。
+- `asc auth status` 正常，或已经通过 `xcrun notarytool store-credentials ShimuNotary` 保存可用凭据。
+- Xcode Signing 中选择正确 Team；Team ID 不写入 Git。
+
+任一条件不满足时停止，不生成伪签名发布物。
+
+## 3. Archive 和 Developer ID Export
+
+```bash
+rtk xcodebuild -project Shimu.xcodeproj -scheme Shimu -configuration Release -destination 'generic/platform=macOS' -archivePath /tmp/Shimu.xcarchive archive
+rtk xcodebuild -exportArchive -archivePath /tmp/Shimu.xcarchive -exportPath /tmp/ShimuExport -exportOptionsPlist Config/DeveloperIDExportOptions.plist
+```
+
+核验导出签名：
+
+```bash
+rtk codesign -dvvv /tmp/ShimuExport/Shimu.app
+rtk codesign --verify --deep --strict --verbose=2 /tmp/ShimuExport/Shimu.app
+```
+
+必须看到 Developer ID Application authority、Hardened Runtime 和 secure timestamp。
+
+## 4. ZIP 与公证
+
+```bash
+rtk ditto -c -k --keepParent /tmp/ShimuExport/Shimu.app /tmp/Shimu.zip
+rtk asc notarization submit --file /tmp/Shimu.zip --wait
+```
+
+如果使用现有 `ShimuNotary` keychain profile：
+
+```bash
+rtk xcrun notarytool submit /tmp/Shimu.zip --keychain-profile ShimuNotary --wait
+```
+
+两种公证方式只选一种。结果必须为 Accepted；失败时读取开发者日志，不反复盲目提交。
+
+## 5. Staple 与 Gatekeeper
+
+```bash
+rtk xcrun stapler staple /tmp/ShimuExport/Shimu.app
+rtk xcrun stapler validate /tmp/ShimuExport/Shimu.app
+rtk spctl --assess --type execute --verbose /tmp/ShimuExport/Shimu.app
+```
+
+`spctl` 必须显示 accepted。随后重新压缩 stapled App：
+
+```bash
+rtk ditto -c -k --keepParent /tmp/ShimuExport/Shimu.app /tmp/Shimu-stapled.zip
+```
+
+## 6. 安装与回滚
+
+- 在另一台未安装 Xcode 的真实 Mac 解压并首次启动。
+- 验证 Gatekeeper、文件夹选择、Automation 授权、壁纸、外观和场景组合。
+- 发现发布阻断时停止分发；保留上一份已验证 ZIP，不覆盖旧发布物。
+- 代码回滚使用 `git revert <commit>`，不 reset、rebase 或 force-push。
+- Git 回滚不会自动恢复用户当前壁纸、外观或本机 `desktop-scenes.json`。

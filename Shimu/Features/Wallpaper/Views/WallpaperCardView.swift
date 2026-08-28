@@ -12,53 +12,59 @@ struct WallpaperCardView: View {
     let thumbnailService: WallpaperThumbnailService
 
     var body: some View {
-        Button(action: applyWallpaper) {
-            VStack(alignment: .leading, spacing: 8) {
-                Group {
-                    if let thumbnail {
-                        Image(decorative: thumbnail, scale: 1)
-                            .resizable()
-                            .scaledToFill()
-                            .accessibilityIgnoresInvertColors()
-                    } else if hasThumbnailFailure {
-                        Image(systemName: "photo.badge.exclamationmark")
-                            .font(.title)
+        VStack(spacing: 6) {
+            Button(action: applyWallpaper) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Group {
+                        if let thumbnail {
+                            Image(decorative: thumbnail, scale: 1)
+                                .resizable()
+                                .scaledToFill()
+                                .accessibilityIgnoresInvertColors()
+                        } else if hasThumbnailFailure {
+                            Image(systemName: "photo.badge.exclamationmark")
+                                .font(.title)
+                                .foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
+                        } else {
+                            ProgressView()
+                                .controlSize(.small)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 88)
+                    .background(.quaternary)
+                    .clipShape(.rect(cornerRadius: 8))
+
+                    Text(item.displayName)
+                        .font(.callout)
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                    if isSelected {
+                        Label("当前壁纸", systemImage: "checkmark.circle.fill")
+                            .font(.caption)
                             .foregroundStyle(.secondary)
-                            .accessibilityHidden(true)
-                    } else {
-                        ProgressView()
-                            .controlSize(.small)
                     }
                 }
-                .frame(maxWidth: .infinity)
-                .frame(height: 88)
-                .background(.quaternary)
-                .clipShape(.rect(cornerRadius: 8))
-
-                Text(item.displayName)
-                    .font(.callout)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                if isSelected {
-                    Label("当前壁纸", systemImage: "checkmark.circle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                .padding(8)
+                .background(.quaternary, in: .rect(cornerRadius: 10))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10)
+                        .stroke(isSelected ? Color.accentColor : .clear, lineWidth: 2)
                 }
             }
-            .padding(8)
-            .background(.quaternary, in: .rect(cornerRadius: 10))
-            .overlay {
-                RoundedRectangle(cornerRadius: 10)
-                    .stroke(isSelected ? Color.accentColor : .clear, lineWidth: 2)
-            }
+            .buttonStyle(.plain)
+            .frame(minHeight: 44)
+            .disabled(isApplying)
+            .accessibilityLabel(item.displayName)
+            .accessibilityValue(isSelected ? "当前壁纸" : "")
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+
+            Button("存为组合", systemImage: "plus.rectangle.on.rectangle", action: createScene)
+                .frame(minHeight: 44)
+                .disabled(isApplying)
         }
-        .buttonStyle(.plain)
-        .frame(minHeight: 44)
-        .disabled(isApplying)
-        .accessibilityLabel(item.displayName)
-        .accessibilityValue(isSelected ? "当前壁纸" : "")
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .task(id: item.thumbnailCacheKey) {
             let image = await thumbnailService.thumbnail(for: item, maxPixelSize: 400)
             guard !Task.isCancelled else { return }
@@ -72,5 +78,8 @@ struct WallpaperCardView: View {
             await appModel.applyWallpaper(at: item.url)
         }
     }
-}
 
+    private func createScene() {
+        appModel.beginCreatingDesktopScene(from: item)
+    }
+}

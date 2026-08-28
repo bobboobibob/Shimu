@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Observation
 
@@ -12,6 +13,13 @@ final class ShimuAppModel {
     private(set) var pendingAppearanceMode: SystemAppearanceMode?
     private(set) var failedAppearanceMode: SystemAppearanceMode?
     private(set) var isChangingAppearance = false
+    private(set) var desktopScenes: [DesktopScene] = []
+    private(set) var unavailableSceneIDs: Set<DesktopScene.ID> = []
+    private(set) var isApplyingScene = false
+    private(set) var desktopSceneStatus: DesktopSceneStatus?
+    private(set) var desktopSceneStoreError: DesktopSceneStoreError?
+    var desktopSceneDraft: DesktopSceneDraft?
+    var scenePendingDeletion: DesktopScene?
     var isShowingAppearancePermissionExplanation = false
     var presentedError: WallpaperPresentationError?
     var isPresentingError: Bool {
@@ -22,6 +30,17 @@ final class ShimuAppModel {
             }
         }
     }
+    var isPresentingSceneDeletion: Bool {
+        get { scenePendingDeletion != nil }
+        set {
+            if !newValue {
+                scenePendingDeletion = nil
+            }
+        }
+    }
+    var isGlobalSystemWriteInProgress: Bool {
+        isApplyingWallpaper || isChangingAppearance || isApplyingScene
+    }
 
     @ObservationIgnored private let wallpaperApplier: any DesktopWallpaperApplying
     @ObservationIgnored private let resourceAccess: any SecurityScopedResourceAccessing
@@ -30,9 +49,15 @@ final class ShimuAppModel {
     @ObservationIgnored private let systemAppearance: (any SystemAppearanceServicing)?
     @ObservationIgnored private let appearanceExplanationStore: (any AppearanceAutomationExplanationStoring)?
     @ObservationIgnored private let appearanceAnnouncer: (any AppearanceChangeAnnouncing)?
+    @ObservationIgnored private let desktopSceneStore: (any DesktopSceneStoring)?
+    @ObservationIgnored private let desktopSceneBookmarker: (any DesktopSceneBookmarking)?
+    @ObservationIgnored private let desktopSceneApplier: (any DesktopSceneApplying)?
+    @ObservationIgnored private let desktopScenePreviewLoader: (any DesktopScenePreviewLoading)?
+    @ObservationIgnored private let now: @MainActor () -> Date
     @ObservationIgnored private var hasRestoredWallpaperLibrary = false
     @ObservationIgnored private var wallpaperLibraryRequestID = 0
     @ObservationIgnored private var pendingWallpaperURL: URL?
+    @ObservationIgnored private var hasLoadedDesktopScenes = false
 
     init(
         wallpaperApplier: any DesktopWallpaperApplying,
@@ -42,6 +67,11 @@ final class ShimuAppModel {
         systemAppearance: (any SystemAppearanceServicing)? = nil,
         appearanceExplanationStore: (any AppearanceAutomationExplanationStoring)? = nil,
         appearanceAnnouncer: (any AppearanceChangeAnnouncing)? = nil,
+        desktopSceneStore: (any DesktopSceneStoring)? = nil,
+        desktopSceneBookmarker: (any DesktopSceneBookmarking)? = nil,
+        desktopSceneApplier: (any DesktopSceneApplying)? = nil,
+        desktopScenePreviewLoader: (any DesktopScenePreviewLoading)? = nil,
+        now: @escaping @MainActor () -> Date = { .now },
         selectedWallpaperURL: URL? = nil
     ) {
         self.wallpaperApplier = wallpaperApplier
@@ -51,6 +81,11 @@ final class ShimuAppModel {
         self.systemAppearance = systemAppearance
         self.appearanceExplanationStore = appearanceExplanationStore
         self.appearanceAnnouncer = appearanceAnnouncer
+        self.desktopSceneStore = desktopSceneStore
+        self.desktopSceneBookmarker = desktopSceneBookmarker
+        self.desktopSceneApplier = desktopSceneApplier
+        self.desktopScenePreviewLoader = desktopScenePreviewLoader
+        self.now = now
         self.selectedWallpaperURL = selectedWallpaperURL
     }
 
@@ -62,17 +97,39 @@ final class ShimuAppModel {
             resourceAccess: resourceAccess,
             enumerator: LiveWallpaperFileEnumerator()
         )
+        let wallpaperApplier = DesktopWallpaperService(client: LiveDesktopWallpaperClient())
+        let systemAppearance = SystemAppearanceService(runner: LiveAppleScriptRunner())
+        let thumbnailService = WallpaperThumbnailService()
+        let sceneBookmarker = LiveDesktopSceneBookmarkClient()
+        let sceneValidator = LiveDesktopSceneWallpaperValidator()
         return ShimuAppModel(
-            wallpaperApplier: DesktopWallpaperService(client: LiveDesktopWallpaperClient()),
+            wallpaperApplier: wallpaperApplier,
             resourceAccess: resourceAccess,
             wallpaperLibrary: wallpaperLibrary,
-            systemAppearance: SystemAppearanceService(runner: LiveAppleScriptRunner()),
+            thumbnailService: thumbnailService,
+            systemAppearance: systemAppearance,
             appearanceExplanationStore: AppearanceAutomationExplanationStore(),
-            appearanceAnnouncer: LiveAppearanceChangeAnnouncer()
+            appearanceAnnouncer: LiveAppearanceChangeAnnouncer(),
+            desktopSceneStore: DesktopSceneStore(),
+            desktopSceneBookmarker: sceneBookmarker,
+            desktopSceneApplier: DesktopSceneApplier(
+                bookmarkClient: sceneBookmarker,
+                resourceAccess: resourceAccess,
+                validator: sceneValidator,
+                appearance: systemAppearance,
+                wallpaper: wallpaperApplier
+            ),
+            desktopScenePreviewLoader: DesktopScenePreviewService(
+                bookmarkClient: sceneBookmarker,
+                resourceAccess: resourceAccess,
+                validator: sceneValidator,
+                thumbnailService: thumbnailService
+            )
         )
     }
 
     func applyWallpaper(at url: URL) async {
+        guard !isApplyingScene else { return }
         guard !isApplyingWallpaper else {
             pendingWallpaperURL = url
             return
@@ -176,6 +233,7 @@ final class ShimuAppModel {
     }
 
     func requestAppearanceChange(_ mode: SystemAppearanceMode) async {
+        guard !isApplyingScene else { return }
         guard mode != systemAppearanceMode else { return }
         guard let appearanceExplanationStore else {
             appearanceError = .executionFailed
@@ -234,5 +292,205 @@ final class ShimuAppModel {
 
     private func mappedAppearanceError(_ error: any Error) -> SystemAppearanceError {
         error as? SystemAppearanceError ?? .executionFailed
+    }
+
+    func loadDesktopScenesIfNeeded() async {
+        guard !hasLoadedDesktopScenes, let desktopSceneStore else { return }
+        hasLoadedDesktopScenes = true
+        do {
+            desktopScenes = DesktopScene.sortedForDisplay(try await desktopSceneStore.load())
+            desktopSceneStoreError = nil
+        } catch {
+            desktopSceneStoreError = mappedSceneStoreError(error)
+        }
+    }
+
+    func beginCreatingDesktopScene(from item: WallpaperItem) {
+        guard !isGlobalSystemWriteInProgress else { return }
+        desktopSceneDraft = .create(
+            from: item,
+            appearance: systemAppearanceMode ?? .light,
+            now: now()
+        )
+    }
+
+    func beginEditingDesktopScene(_ scene: DesktopScene) {
+        guard !isGlobalSystemWriteInProgress else { return }
+        desktopSceneDraft = .edit(scene)
+    }
+
+    func saveDesktopSceneDraft(_ draft: DesktopSceneDraft) async -> Bool {
+        guard draft.isValid,
+              !isGlobalSystemWriteInProgress,
+              let desktopSceneStore,
+              let desktopSceneBookmarker
+        else {
+            return false
+        }
+
+        let timestamp = now()
+        let scene: DesktopScene
+        if let originalScene = draft.originalScene {
+            scene = DesktopScene(
+                id: originalScene.id,
+                name: draft.normalizedName,
+                wallpaperBookmark: originalScene.wallpaperBookmark,
+                wallpaperDisplayName: originalScene.wallpaperDisplayName,
+                appearance: draft.appearance,
+                createdAt: originalScene.createdAt,
+                updatedAt: timestamp,
+                lastUsedAt: originalScene.lastUsedAt
+            )
+        } else {
+            guard let wallpaperURL = draft.wallpaperURL else { return false }
+            let bookmark: Data
+            do {
+                bookmark = try desktopSceneBookmarker.createBookmark(for: wallpaperURL)
+            } catch {
+                desktopSceneStoreError = .writeFailed
+                return false
+            }
+            scene = DesktopScene(
+                id: draft.id,
+                name: draft.normalizedName,
+                wallpaperBookmark: bookmark,
+                wallpaperDisplayName: draft.wallpaperDisplayName,
+                appearance: draft.appearance,
+                createdAt: draft.createdAt,
+                updatedAt: timestamp,
+                lastUsedAt: nil
+            )
+        }
+
+        var candidateScenes = desktopScenes.filter { $0.id != scene.id }
+        candidateScenes.append(scene)
+        candidateScenes = DesktopScene.sortedForDisplay(candidateScenes)
+        do {
+            try await desktopSceneStore.save(candidateScenes)
+            desktopScenes = candidateScenes
+            desktopSceneStoreError = nil
+            desktopSceneDraft = nil
+            return true
+        } catch {
+            desktopSceneStoreError = mappedSceneStoreError(error)
+            return false
+        }
+    }
+
+    func requestDesktopSceneDeletion(_ scene: DesktopScene) {
+        guard !isGlobalSystemWriteInProgress else { return }
+        scenePendingDeletion = scene
+    }
+
+    func deleteDesktopScene(_ scene: DesktopScene) async {
+        guard !isGlobalSystemWriteInProgress, let desktopSceneStore else { return }
+        let candidateScenes = desktopScenes.filter { $0.id != scene.id }
+        do {
+            try await desktopSceneStore.save(candidateScenes)
+            desktopScenes = DesktopScene.sortedForDisplay(candidateScenes)
+            unavailableSceneIDs.remove(scene.id)
+            scenePendingDeletion = nil
+            desktopSceneStoreError = nil
+        } catch {
+            desktopSceneStoreError = mappedSceneStoreError(error)
+        }
+    }
+
+    func applyDesktopScene(_ scene: DesktopScene) async {
+        guard !isGlobalSystemWriteInProgress, let desktopSceneApplier else { return }
+        isApplyingScene = true
+        desktopSceneStatus = nil
+        defer { isApplyingScene = false }
+
+        let outcome = await desktopSceneApplier.apply(scene)
+        switch outcome.result {
+        case .success:
+            await recordSuccessfulSceneApplication(scene, outcome: outcome)
+        case .failedAndRestored:
+            desktopSceneStatus = .failedAndRestored
+        case .failedAndRollbackIncomplete:
+            desktopSceneStatus = .failedAndRollbackIncomplete
+        }
+    }
+
+    func desktopScenePreview(for scene: DesktopScene) async -> CGImage? {
+        guard let desktopScenePreviewLoader else { return nil }
+        switch await desktopScenePreviewLoader.preview(for: scene) {
+        case .unavailable:
+            unavailableSceneIDs.insert(scene.id)
+            return nil
+        case .available(let image, let refreshedBookmark):
+            unavailableSceneIDs.remove(scene.id)
+            if let refreshedBookmark {
+                await updateSceneBookmark(scene, data: refreshedBookmark)
+            }
+            return image
+        }
+    }
+
+    private func recordSuccessfulSceneApplication(
+        _ scene: DesktopScene,
+        outcome: DesktopSceneApplyOutcome
+    ) async {
+        let timestamp = now()
+        let updatedScene = DesktopScene(
+            id: scene.id,
+            name: scene.name,
+            wallpaperBookmark: outcome.refreshedBookmark ?? scene.wallpaperBookmark,
+            wallpaperDisplayName: scene.wallpaperDisplayName,
+            appearance: scene.appearance,
+            createdAt: scene.createdAt,
+            updatedAt: timestamp,
+            lastUsedAt: timestamp
+        )
+        var candidateScenes = desktopScenes.filter { $0.id != scene.id }
+        candidateScenes.append(updatedScene)
+        candidateScenes = DesktopScene.sortedForDisplay(candidateScenes)
+        desktopScenes = candidateScenes
+        selectedWallpaperURL = outcome.resolvedWallpaperURL
+        systemAppearanceMode = scene.appearance
+        appearanceAnnouncer?.announce(scene.appearance)
+        unavailableSceneIDs.remove(scene.id)
+
+        guard let desktopSceneStore else {
+            desktopSceneStatus = .appliedMetadataSaveFailed(name: scene.name)
+            desktopSceneStoreError = .writeFailed
+            return
+        }
+        do {
+            try await desktopSceneStore.save(candidateScenes)
+            desktopSceneStatus = .applied(name: scene.name)
+            desktopSceneStoreError = nil
+        } catch {
+            desktopSceneStatus = .appliedMetadataSaveFailed(name: scene.name)
+            desktopSceneStoreError = mappedSceneStoreError(error)
+        }
+    }
+
+    private func updateSceneBookmark(_ scene: DesktopScene, data: Data) async {
+        guard data != scene.wallpaperBookmark, let desktopSceneStore else { return }
+        let updatedScene = DesktopScene(
+            id: scene.id,
+            name: scene.name,
+            wallpaperBookmark: data,
+            wallpaperDisplayName: scene.wallpaperDisplayName,
+            appearance: scene.appearance,
+            createdAt: scene.createdAt,
+            updatedAt: now(),
+            lastUsedAt: scene.lastUsedAt
+        )
+        var candidateScenes = desktopScenes.filter { $0.id != scene.id }
+        candidateScenes.append(updatedScene)
+        candidateScenes = DesktopScene.sortedForDisplay(candidateScenes)
+        do {
+            try await desktopSceneStore.save(candidateScenes)
+            desktopScenes = candidateScenes
+        } catch {
+            desktopSceneStoreError = mappedSceneStoreError(error)
+        }
+    }
+
+    private func mappedSceneStoreError(_ error: any Error) -> DesktopSceneStoreError {
+        error as? DesktopSceneStoreError ?? .writeFailed
     }
 }

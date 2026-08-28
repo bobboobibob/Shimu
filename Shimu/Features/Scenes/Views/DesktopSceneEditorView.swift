@@ -1,0 +1,67 @@
+import SwiftUI
+
+struct DesktopSceneEditorView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(ShimuAppModel.self) private var appModel
+    @State private var draft: DesktopSceneDraft
+    @FocusState private var isNameFocused: Bool
+
+    init(draft: DesktopSceneDraft) {
+        _draft = State(initialValue: draft)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("组合名称", text: $draft.name)
+                    .focused($isNameFocused)
+
+                LabeledContent("名称长度", value: "\(draft.normalizedName.count)/40")
+
+                if !draft.isValid {
+                    Text("名称去除首尾空白后需要 1 到 40 个字符。")
+                        .font(.callout)
+                        .foregroundStyle(.red)
+                }
+
+                Picker("系统外观", selection: $draft.appearance) {
+                    ForEach(SystemAppearanceMode.allCases) { mode in
+                        Label(mode.title, systemImage: mode.systemImage)
+                            .tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                LabeledContent("壁纸", value: draft.wallpaperDisplayName)
+
+                if let error = appModel.desktopSceneStoreError {
+                    Text(error.message)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .formStyle(.grouped)
+            .navigationTitle(draft.originalScene == nil ? "新建组合" : "编辑组合")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消", action: dismiss.callAsFunction)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存", action: save)
+                        .disabled(!draft.isValid)
+                }
+            }
+        }
+        .frame(width: 380, height: 280)
+        .onAppear { isNameFocused = true }
+    }
+
+    private func save() {
+        Task { @MainActor in
+            if await appModel.saveDesktopSceneDraft(draft) {
+                dismiss()
+            }
+        }
+    }
+}
+

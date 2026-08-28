@@ -20,7 +20,7 @@ struct WallpaperLibraryView: View {
             WallpaperLibraryContentView(
                 state: appModel.wallpaperLibraryState,
                 selectedWallpaperURL: appModel.selectedWallpaperURL,
-                isApplyingWallpaper: appModel.isApplyingWallpaper,
+                isApplyingWallpaper: appModel.isGlobalSystemWriteInProgress,
                 thumbnailService: appModel.thumbnailService,
                 isFolderImporterPresented: $isFolderImporterPresented
             )

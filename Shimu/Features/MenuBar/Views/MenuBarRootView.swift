@@ -19,6 +19,10 @@ struct MenuBarRootView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(20)
 
+            DesktopSceneSection()
+                .padding(.horizontal, 20)
+                .padding(.bottom, 14)
+
             SystemAppearanceControl()
                 .padding(.horizontal, 20)
                 .padding(.bottom, 16)

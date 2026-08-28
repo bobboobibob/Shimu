@@ -21,7 +21,7 @@ struct SystemAppearanceModeButton: View {
         }
         .buttonStyle(.bordered)
         .frame(minWidth: 100, minHeight: 44)
-        .disabled(appModel.isChangingAppearance)
+        .disabled(appModel.isGlobalSystemWriteInProgress)
         .accessibilityValue(isSelected ? "当前模式" : "")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }

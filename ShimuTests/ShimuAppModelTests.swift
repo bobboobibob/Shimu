@@ -184,4 +184,152 @@ struct ShimuAppModelTests {
         // Then
         #expect(model.wallpaperLibraryState == .loaded(folderName: "Second", items: [secondItem]))
     }
+
+    @Test("首次切换先显示权限说明且不执行脚本")
+    func explainsAutomationBeforeFirstChange() async {
+        // Given
+        let appearance = SystemAppearanceServicingSpyingStub()
+        let explanationStore = AppearanceAutomationExplanationStoringSpyingStub()
+        explanationStore.hasExplained = false
+        let model = ShimuAppModel(
+            wallpaperApplier: DesktopWallpaperApplyingSpyingStub(),
+            resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
+            systemAppearance: appearance,
+            appearanceExplanationStore: explanationStore
+        )
+
+        // When
+        await model.requestAppearanceChange(.dark)
+
+        // Then
+        #expect(model.isShowingAppearancePermissionExplanation)
+        #expect(model.pendingAppearanceMode == .dark)
+        #expect(appearance.setModeCalls.isEmpty)
+    }
+
+    @Test("取消权限说明不会执行脚本")
+    func cancelsAutomationExplanation() async {
+        // Given
+        let appearance = SystemAppearanceServicingSpyingStub()
+        let explanationStore = AppearanceAutomationExplanationStoringSpyingStub()
+        let model = ShimuAppModel(
+            wallpaperApplier: DesktopWallpaperApplyingSpyingStub(),
+            resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
+            systemAppearance: appearance,
+            appearanceExplanationStore: explanationStore
+        )
+        await model.requestAppearanceChange(.dark)
+
+        // When
+        model.cancelAppearanceAutomationExplanation()
+
+        // Then
+        #expect(model.isShowingAppearancePermissionExplanation == false)
+        #expect(model.pendingAppearanceMode == nil)
+        #expect(appearance.setModeCalls.isEmpty)
+    }
+
+    @Test("确认说明后只执行一次目标切换并宣布结果")
+    func confirmsAutomationAndChangesMode() async {
+        // Given
+        let appearance = SystemAppearanceServicingSpyingStub()
+        let explanationStore = AppearanceAutomationExplanationStoringSpyingStub()
+        let announcer = AppearanceChangeAnnouncingSpyingStub()
+        let model = ShimuAppModel(
+            wallpaperApplier: DesktopWallpaperApplyingSpyingStub(),
+            resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
+            systemAppearance: appearance,
+            appearanceExplanationStore: explanationStore,
+            appearanceAnnouncer: announcer
+        )
+        await model.requestAppearanceChange(.dark)
+
+        // When
+        await model.confirmAppearanceAutomationExplanation()
+
+        // Then
+        #expect(explanationStore.hasExplained)
+        #expect(appearance.setModeCalls == [.dark])
+        #expect(model.systemAppearanceMode == .dark)
+        #expect(announcer.announcedModes == [.dark])
+    }
+
+    @Test("权限错误保留当前模式且不影响图库")
+    func keepsWallpaperStateAfterAppearancePermissionFailure() async {
+        // Given
+        let item = WallpaperItem.fixture(url: URL(fileURLWithPath: "/tmp/one.jpg"))
+        let library = WallpaperLibraryLoadingSpyingStub()
+        library.restoreResultToReturn = .loaded(folderName: "Wallpapers", items: [item])
+        let appearance = SystemAppearanceServicingSpyingStub()
+        appearance.currentModeToReturn = .light
+        appearance.setModeErrorToThrow = .permissionDenied
+        let explanationStore = AppearanceAutomationExplanationStoringSpyingStub()
+        explanationStore.hasExplained = true
+        let model = ShimuAppModel(
+            wallpaperApplier: DesktopWallpaperApplyingSpyingStub(),
+            resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
+            wallpaperLibrary: library,
+            systemAppearance: appearance,
+            appearanceExplanationStore: explanationStore
+        )
+        await model.restoreWallpaperLibraryIfNeeded()
+        await model.refreshSystemAppearance()
+
+        // When
+        await model.requestAppearanceChange(.dark)
+
+        // Then
+        #expect(model.systemAppearanceMode == .light)
+        #expect(model.appearanceError == .permissionDenied)
+        #expect(model.wallpaperLibraryState == .loaded(folderName: "Wallpapers", items: [item]))
+    }
+
+    @Test("相同外观不会重复写入")
+    func skipsRedundantAppearanceWrite() async {
+        // Given
+        let appearance = SystemAppearanceServicingSpyingStub()
+        appearance.currentModeToReturn = .dark
+        let explanationStore = AppearanceAutomationExplanationStoringSpyingStub()
+        explanationStore.hasExplained = true
+        let model = ShimuAppModel(
+            wallpaperApplier: DesktopWallpaperApplyingSpyingStub(),
+            resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
+            systemAppearance: appearance,
+            appearanceExplanationStore: explanationStore
+        )
+        await model.refreshSystemAppearance()
+
+        // When
+        await model.requestAppearanceChange(.dark)
+
+        // Then
+        #expect(appearance.setModeCalls.isEmpty)
+        #expect(model.systemAppearanceMode == .dark)
+    }
+
+    @Test("重试会重新执行刚才失败的目标模式")
+    func retriesFailedAppearanceTarget() async {
+        // Given
+        let appearance = SystemAppearanceServicingSpyingStub()
+        appearance.setModeErrorToThrow = .executionFailed
+        let explanationStore = AppearanceAutomationExplanationStoringSpyingStub()
+        explanationStore.hasExplained = true
+        let model = ShimuAppModel(
+            wallpaperApplier: DesktopWallpaperApplyingSpyingStub(),
+            resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
+            systemAppearance: appearance,
+            appearanceExplanationStore: explanationStore
+        )
+        await model.requestAppearanceChange(.dark)
+        appearance.setModeErrorToThrow = nil
+
+        // When
+        await model.retryAppearanceChange()
+
+        // Then
+        #expect(appearance.setModeCalls == [.dark, .dark])
+        #expect(model.systemAppearanceMode == .dark)
+        #expect(model.appearanceError == nil)
+        #expect(model.failedAppearanceMode == nil)
+    }
 }

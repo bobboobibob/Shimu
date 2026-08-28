@@ -6,38 +6,24 @@ struct MenuBarRootView: View {
     var body: some View {
         @Bindable var appModel = appModel
 
-        VStack(alignment: .leading, spacing: 16) {
-            Label("时幕", systemImage: "photo.on.rectangle")
-                .font(.title2)
-                .bold()
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
+                Label("时幕", systemImage: "photo.on.rectangle")
+                    .font(.title2)
+                    .bold()
 
-            Text("选择一张图片，将它应用到所有当前显示器。")
-                .font(.body)
-                .foregroundStyle(.secondary)
-
-            SingleWallpaperPickerView()
-
-            if appModel.isApplyingWallpaper {
-                ProgressView("正在应用壁纸…")
-                    .controlSize(.small)
-            }
-
-            if let selectedWallpaperURL = appModel.selectedWallpaperURL {
-                Label(selectedWallpaperURL.lastPathComponent, systemImage: "checkmark.circle.fill")
-                    .font(.callout)
+                Text("从自己的图库快速切换桌面壁纸")
+                    .font(.body)
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .accessibilityElement(children: .combine)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(20)
 
             Divider()
 
-            Text("支持 JPEG、PNG 和 HEIC 静态图片")
-                .font(.caption)
-                .foregroundStyle(.tertiary)
+            WallpaperLibraryView()
         }
-        .padding(20)
-        .frame(width: 360)
+        .frame(width: 420, height: 560)
         .alert(
             appModel.presentedError?.title ?? "无法应用壁纸",
             isPresented: $appModel.isPresentingError

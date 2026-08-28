@@ -67,8 +67,8 @@ struct ShimuAppModelTests {
         #expect(resourceAccess.stoppedURLs == [targetURL])
     }
 
-    @Test("正在应用时拒绝第二个写操作")
-    func rejectsConcurrentApplication() async {
+    @Test("快速连续选择时合并为最后一次写操作")
+    func coalescesConcurrentApplicationToLatestSelection() async {
         // Given
         let firstURL = URL(fileURLWithPath: "/tmp/first.jpg")
         let secondURL = URL(fileURLWithPath: "/tmp/second.jpg")
@@ -88,13 +88,14 @@ struct ShimuAppModelTests {
         await gate.waitUntilOccupied()
         await model.applyWallpaper(at: secondURL)
 
-        // Then
-        #expect(applier.applyCalls == [firstURL])
-        #expect(resourceAccess.startedURLs == [firstURL])
-
         await gate.open()
         await firstTask.value
-        #expect(model.selectedWallpaperURL == firstURL)
+
+        // Then
+        #expect(applier.applyCalls == [firstURL, secondURL])
+        #expect(resourceAccess.startedURLs == [firstURL, secondURL])
+        #expect(resourceAccess.stoppedURLs == [firstURL, secondURL])
+        #expect(model.selectedWallpaperURL == secondURL)
         #expect(model.isApplyingWallpaper == false)
     }
 
@@ -126,5 +127,61 @@ struct ShimuAppModelTests {
 
         // Then
         #expect(model.presentedError == .fileSelectionFailed)
+    }
+
+    @Test("图库只在首次出现时恢复一次")
+    func restoresWallpaperLibraryOnce() async {
+        // Given
+        let item = WallpaperItem.fixture(url: URL(fileURLWithPath: "/tmp/one.jpg"))
+        let library = WallpaperLibraryLoadingSpyingStub()
+        library.restoreResultToReturn = .loaded(folderName: "Wallpapers", items: [item])
+        let model = ShimuAppModel(
+            wallpaperApplier: DesktopWallpaperApplyingSpyingStub(),
+            resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
+            wallpaperLibrary: library
+        )
+
+        // When
+        await model.restoreWallpaperLibraryIfNeeded()
+        await model.restoreWallpaperLibraryIfNeeded()
+
+        // Then
+        #expect(library.restoreCallCount == 1)
+        #expect(model.wallpaperLibraryState == .loaded(folderName: "Wallpapers", items: [item]))
+    }
+
+    @Test("旧文件夹结果不会覆盖较新的选择")
+    func ignoresSupersededLibraryResult() async {
+        // Given
+        let firstURL = URL(fileURLWithPath: "/tmp/First", isDirectory: true)
+        let secondURL = URL(fileURLWithPath: "/tmp/Second", isDirectory: true)
+        let firstItem = WallpaperItem.fixture(url: firstURL.appending(path: "first.jpg"))
+        let secondItem = WallpaperItem.fixture(url: secondURL.appending(path: "second.jpg"))
+        let gate = AsyncGate()
+        let library = WallpaperLibraryLoadingSpyingStub()
+        library.selectHandler = { folderURL in
+            if folderURL == firstURL {
+                await gate.wait()
+                return .loaded(folderName: "First", items: [firstItem])
+            }
+            return .loaded(folderName: "Second", items: [secondItem])
+        }
+        let model = ShimuAppModel(
+            wallpaperApplier: DesktopWallpaperApplyingSpyingStub(),
+            resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
+            wallpaperLibrary: library
+        )
+
+        // When
+        let firstTask = Task { @MainActor in
+            await model.selectWallpaperFolder(at: firstURL)
+        }
+        await gate.waitUntilOccupied()
+        await model.selectWallpaperFolder(at: secondURL)
+        await gate.open()
+        await firstTask.value
+
+        // Then
+        #expect(model.wallpaperLibraryState == .loaded(folderName: "Second", items: [secondItem]))
     }
 }

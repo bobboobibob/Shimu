@@ -2,6 +2,27 @@
 
 本文只记录无法由静态检查、单元测试或 Debug-only XCUITest 证明的真实系统行为。时幕是 macOS 应用，不能安装到 iPhone。
 
+## 验收构建前置检查
+
+不得使用带 `CODE_SIGNING_ALLOWED=NO` 生成的 App 做真实系统能力验收。先使用独立 DerivedData 正常构建：
+
+```bash
+rtk xcodebuild -project Shimu.xcodeproj -scheme Shimu -configuration Debug -destination 'platform=macOS,arch=arm64' -derivedDataPath /tmp/ShimuRuntimeSigned build
+rtk codesign -dv --verbose=4 /tmp/ShimuRuntimeSigned/Build/Products/Debug/Shimu.app
+rtk codesign -d --entitlements :- /tmp/ShimuRuntimeSigned/Build/Products/Debug/Shimu.app
+rtk codesign --verify --deep --strict --verbose=2 /tmp/ShimuRuntimeSigned/Build/Products/Debug/Shimu.app
+rtk plutil -p /tmp/ShimuRuntimeSigned/Build/Products/Debug/Shimu.app/Contents/Info.plist
+```
+
+开始人工验收前必须全部满足：
+
+- 签名 Identifier 为 `com.alcolife.shimu`，Info.plist 已绑定，严格签名验证成功。
+- entitlement 包含 App Sandbox、用户选择只读文件、App-scoped bookmark 和 Apple Events Automation。
+- Apple Events 临时例外只包含 `com.apple.systemevents`，`LSUIElement` 为 `true`。
+- 没有同时运行相同 bundle identifier 的旧 App；当前进程必须来自本轮正常签名 build。
+
+本机 ad-hoc 签名 build 只可证明本机运行能力，不等于 Developer ID、公证、Gatekeeper 或公开分发已经通过。
+
 ## 首次启动与菜单栏
 
 - 菜单栏显示“时幕”图标。

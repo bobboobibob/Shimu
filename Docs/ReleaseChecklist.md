@@ -9,6 +9,8 @@
 
 ## 1. 干净工作区和自动化
 
+> **无签名产物仅用于自动化验证。** 下列带 `CODE_SIGNING_ALLOWED=NO` 的 build/test 命令只能证明源码可编译或测试可运行。生成的 `.app` 不包含运行时 entitlement，不得启动用于文件夹选择、Security-Scoped Bookmark、Automation、Gatekeeper 或发布验收，也不得作为安装包交付给用户。
+
 ```bash
 rtk git status --short --branch
 rtk xcodebuild -project Shimu.xcodeproj -scheme Shimu -destination 'platform=macOS' -derivedDataPath /tmp/ShimuDerivedData-Step5 CODE_SIGNING_ALLOWED=NO build
@@ -18,6 +20,8 @@ rtk xcodebuild -project Shimu.xcodeproj -scheme Shimu -configuration Release -de
 ```
 
 所有命令必须成功；测试结果必须通过 `xcresulttool get test-results summary` 回读，不能只根据退出码宣称通过。
+
+`/tmp/ShimuDerivedData-Step5`、`/tmp/ShimuDerivedData-Release` 及其他 `/tmp` DerivedData 中由上述无签名命令生成的 App 都是临时测试产物。真实 Mac 功能验收必须重新执行不带 `CODE_SIGNING_ALLOWED=NO` 的正常签名 build，并先按《时幕真实 Mac 人工验收》的“验收构建前置检查”回读签名和 entitlement。
 
 macOS UI 测试还必须真实运行，只有 `build-for-testing` 成功不等于 XCUITest 通过。如果当前 Xcode 持续报告 `DebuggerVersionStore` 或 `no debugger version`，停止 UI 测试并修复／重装对应 Xcode 或 LLDB 组件后重跑；不得把“UI 测试已编译”写成“无障碍审计已通过”。
 

@@ -10,31 +10,21 @@ struct SystemAppearanceControl: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            ForEach(SystemAppearanceMode.allCases) { mode in
-                let isSelected = appModel.systemAppearanceMode == mode
-
-                Button {
-                    requestModeChange(mode)
-                } label: {
-                    Label(mode.title, systemImage: mode.systemImage)
-                        .labelStyle(.iconOnly)
-                        .symbolVariant(isSelected ? .fill : .none)
-                        .frame(width: 44, height: 44)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.primary)
-                .background(
-                    isSelected ? Color.accentColor.opacity(0.2) : .clear,
-                    in: .rect(cornerRadius: 8)
-                )
-                .disabled(appModel.isGlobalSystemWriteInProgress)
-                .help(mode.title)
-                .accessibilityLabel(mode.title) // [VERIFY] 与用户可理解的外观名称一致
-                .accessibilityInputLabels([mode.title])
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
-                .accessibilityIdentifier("appearance.\(mode.rawValue)")
+            Button(action: toggleAppearance) {
+                Label("切换系统外观", systemImage: appearanceSystemImage)
+                    .labelStyle(.iconOnly)
+                    .symbolVariant(.fill)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
             }
+            .buttonStyle(.plain)
+            .disabled(appModel.isGlobalSystemWriteInProgress || targetMode == nil)
+            .help(appearanceToggleHint)
+            .accessibilityLabel("系统外观") // [VERIFY] 与单一切换控件的用户意图一致
+            .accessibilityValue(appearanceAccessibilityValue)
+            .accessibilityHint(appearanceToggleHint)
+            .accessibilityInputLabels(["切换系统外观", "系统外观"])
+            .accessibilityIdentifier("appearance.toggle")
 
             Button(action: openWallpaperSettings) {
                 Label("打开系统壁纸设置", systemImage: "photo.on.rectangle.angled")
@@ -59,10 +49,32 @@ struct SystemAppearanceControl: View {
         }
     }
 
-    private func requestModeChange(_ mode: SystemAppearanceMode) {
-        guard mode != appModel.systemAppearanceMode else { return }
+    private var targetMode: SystemAppearanceMode? {
+        switch appModel.systemAppearanceMode {
+        case .light: .dark
+        case .dark: .light
+        case nil: nil
+        }
+    }
+
+    private var appearanceSystemImage: String {
+        appModel.systemAppearanceMode?.systemImage ?? "circle.lefthalf.filled"
+    }
+
+    private var appearanceAccessibilityValue: String {
+        guard let mode = appModel.systemAppearanceMode else { return "正在读取" }
+        return "\(mode.title)模式"
+    }
+
+    private var appearanceToggleHint: String {
+        guard let targetMode else { return "正在读取当前系统外观" }
+        return "切换为\(targetMode.title)模式"
+    }
+
+    private func toggleAppearance() {
+        guard let targetMode else { return }
         Task { @MainActor in
-            await appModel.requestAppearanceChange(mode)
+            await appModel.requestAppearanceChange(targetMode)
         }
     }
 

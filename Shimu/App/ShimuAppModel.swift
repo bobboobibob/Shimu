@@ -158,11 +158,16 @@ final class ShimuAppModel {
     private func applySingleWallpaper(at url: URL) async {
         presentedError = nil
         await Task.yield()
-        guard resourceAccess.startAccessing(url) else {
+        let startedAccess = resourceAccess.startAccessing(url)
+        guard startedAccess || FileManager.default.isReadableFile(atPath: url.path) else {
             presentedError = .fileAccessDenied
             return
         }
-        defer { resourceAccess.stopAccessing(url) }
+        defer {
+            if startedAccess {
+                resourceAccess.stopAccessing(url)
+            }
+        }
 
         let result = await wallpaperApplier.applyWallpaper(at: url)
         switch result {

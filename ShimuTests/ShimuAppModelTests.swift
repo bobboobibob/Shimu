@@ -44,6 +44,29 @@ struct ShimuAppModelTests {
         #expect(model.isApplyingWallpaper == false)
     }
 
+    @Test("可读子文件继承文件夹授权时无需独立资源作用域")
+    func appliesReachableFileWhenDirectScopeIsUnavailable() async throws {
+        // Given
+        let targetURL = FileManager.default.temporaryDirectory
+            .appending(path: "Shimu-reachable-\(UUID().uuidString).jpg")
+        try Data([1]).write(to: targetURL)
+        defer { try? FileManager.default.removeItem(at: targetURL) }
+
+        let applier = DesktopWallpaperApplyingSpyingStub()
+        let resourceAccess = SecurityScopedResourceAccessingSpyingStub()
+        resourceAccess.startResultToReturn = false
+        let model = ShimuAppModel(wallpaperApplier: applier, resourceAccess: resourceAccess)
+
+        // When
+        await model.applyWallpaper(at: targetURL)
+
+        // Then
+        #expect(applier.applyCalls == [targetURL])
+        #expect(model.selectedWallpaperURL == targetURL)
+        #expect(model.presentedError == nil)
+        #expect(resourceAccess.stoppedURLs.isEmpty)
+    }
+
     @Test("服务失败时产生可展示错误并保留上次选择")
     func presentsServiceFailure() async {
         // Given

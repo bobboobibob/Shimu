@@ -24,45 +24,46 @@ struct WallpaperCardView: View {
     var body: some View {
         ZStack(alignment: .topTrailing) {
             Button(action: applyWallpaper) {
-                ZStack(alignment: .bottomLeading) {
-                    Group {
-                        if let thumbnail {
-                            Image(decorative: thumbnail, scale: 1)
-                                .resizable()
-                                .scaledToFill()
-                                .accessibilityIgnoresInvertColors()
-                        } else if hasThumbnailFailure {
-                            Image(systemName: "photo.badge.exclamationmark")
-                                .font(.title)
-                                .foregroundStyle(.secondary)
-                                .accessibilityHidden(true)
-                        } else {
-                            ProgressView()
-                                .controlSize(.small)
+                Color.clear
+                    .aspectRatio(16 / 9, contentMode: .fit)
+                    .background(.quaternary)
+                    .overlay {
+                        Group {
+                            if let thumbnail {
+                                Image(decorative: thumbnail, scale: 1)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .accessibilityIgnoresInvertColors()
+                            } else if hasThumbnailFailure {
+                                Image(systemName: "photo.badge.exclamationmark")
+                                    .font(.title)
+                                    .foregroundStyle(.secondary)
+                                    .accessibilityHidden(true)
+                            } else {
+                                ProgressView()
+                                    .controlSize(.small)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .clipped()
+                    }
+                    .overlay(alignment: .bottomLeading) {
+                        if isSelected {
+                            Label("当前壁纸", systemImage: "checkmark.circle.fill")
+                                .font(.caption)
+                                .foregroundStyle(.primary)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 4)
+                                .background(.thickMaterial, in: .capsule)
+                                .padding(6)
                         }
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .clipped()
-
-                    if isSelected {
-                        Label("当前壁纸", systemImage: "checkmark.circle.fill")
-                            .font(.caption)
-                            .foregroundStyle(.primary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 4)
-                            .background(.thickMaterial, in: .capsule)
-                            .padding(6)
+                    .compositingGroup()
+                    .clipShape(.rect(cornerRadius: 8))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 8)
+                            .stroke(isSelected ? Color.accentColor : .clear, lineWidth: 2)
                     }
-                }
-                .frame(maxWidth: .infinity)
-                .aspectRatio(16 / 9, contentMode: .fit)
-                .background(.quaternary)
-                .compositingGroup()
-                .clipShape(.rect(cornerRadius: 8))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 8)
-                        .stroke(isSelected ? Color.accentColor : .clear, lineWidth: 2)
-                }
             }
             .buttonStyle(.plain)
             .disabled(isApplying)

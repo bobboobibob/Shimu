@@ -90,6 +90,30 @@ struct ShimuAppModelTests {
         #expect(resourceAccess.stoppedURLs == [targetURL])
     }
 
+    @Test("同步书签准备失败时保留上次选择并结束资源访问")
+    func presentsSynchronizationPreparationFailure() async {
+        // Given
+        let previousURL = URL(fileURLWithPath: "/tmp/previous.jpg")
+        let targetURL = URL(fileURLWithPath: "/tmp/target.jpg")
+        let applier = DesktopWallpaperApplyingSpyingStub()
+        applier.resultToReturn = .synchronizationPreparationFailed
+        let resourceAccess = SecurityScopedResourceAccessingSpyingStub()
+        let model = ShimuAppModel(
+            wallpaperApplier: applier,
+            resourceAccess: resourceAccess,
+            selectedWallpaperURL: previousURL
+        )
+
+        // When
+        await model.applyWallpaper(at: targetURL)
+
+        // Then
+        #expect(model.selectedWallpaperURL == previousURL)
+        #expect(model.presentedError == .synchronizationPreparationFailed)
+        #expect(resourceAccess.startedURLs == [targetURL])
+        #expect(resourceAccess.stoppedURLs == [targetURL])
+    }
+
     @Test("快速连续选择时合并为最后一次写操作")
     func coalescesConcurrentApplicationToLatestSelection() async {
         // Given

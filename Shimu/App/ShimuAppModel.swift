@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import Observation
@@ -103,7 +104,18 @@ final class ShimuAppModel {
             resourceAccess: resourceAccess,
             enumerator: LiveWallpaperFileEnumerator()
         )
-        let wallpaperApplier = DesktopWallpaperService(client: LiveDesktopWallpaperClient())
+        let baseWallpaperApplier = DesktopWallpaperService(client: LiveDesktopWallpaperClient())
+        let wallpaperApplier = SpaceSynchronizedDesktopWallpaperService(
+            wallpaper: baseWallpaperApplier,
+            bookmarkStore: ActiveWallpaperBookmarkStore(),
+            resourceAccess: resourceAccess,
+            notificationCenter: NSWorkspace.shared.notificationCenter,
+            notificationName: NSWorkspace.activeSpaceDidChangeNotification,
+            isSynchronizationEnabled: {
+                WallpaperSpaceSynchronizationPreference.isEnabled()
+            }
+        )
+        wallpaperApplier.start()
         let systemAppearance = SystemAppearanceService(runner: LiveAppleScriptRunner())
         let thumbnailService = WallpaperThumbnailService()
         let sceneBookmarker = LiveDesktopSceneBookmarkClient()

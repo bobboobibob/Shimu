@@ -414,6 +414,42 @@ struct ShimuAppModelTests {
         await applyTask.value
     }
 
+    @Test("连续非相邻重排不会重复或丢失壁纸")
+    func preservesItemsAcrossConsecutiveNonAdjacentMoves() async {
+        // Given
+        let folderURL = URL(fileURLWithPath: "/tmp/Wallpapers", isDirectory: true)
+        let firstItem = WallpaperItem.fixture(url: folderURL.appending(path: "one.jpg"))
+        let secondItem = WallpaperItem.fixture(url: folderURL.appending(path: "two.jpg"))
+        let thirdItem = WallpaperItem.fixture(url: folderURL.appending(path: "three.jpg"))
+        let fourthItem = WallpaperItem.fixture(url: folderURL.appending(path: "four.jpg"))
+        let library = WallpaperLibraryLoadingSpyingStub()
+        library.restoreResultToReturn = .loaded(
+            folderName: "Wallpapers",
+            items: [firstItem, secondItem, thirdItem, fourthItem]
+        )
+        let model = ShimuAppModel(
+            wallpaperApplier: DesktopWallpaperApplyingSpyingStub(),
+            resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
+            wallpaperLibrary: library
+        )
+        await model.restoreWallpaperLibraryIfNeeded()
+
+        // When
+        model.moveWallpaper(id: fourthItem.id, relativeTo: secondItem.id, placement: .before)
+        model.moveWallpaper(id: firstItem.id, relativeTo: thirdItem.id, placement: .after)
+        model.moveWallpaper(id: secondItem.id, relativeTo: firstItem.id, placement: .after)
+
+        // Then
+        let expectedItems = [fourthItem, thirdItem, firstItem, secondItem]
+        #expect(model.wallpaperLibraryState == .loaded(
+            folderName: "Wallpapers",
+            items: expectedItems
+        ))
+        #expect(Set(expectedItems.map(\.id)).count == expectedItems.count)
+        #expect(library.persistedOrders.count == 3)
+        #expect(library.persistedOrders.last == expectedItems)
+    }
+
     @Test("首次切换先显示权限说明且不执行脚本")
     func explainsAutomationBeforeFirstChange() async {
         // Given

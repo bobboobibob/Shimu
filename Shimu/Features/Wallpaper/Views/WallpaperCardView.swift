@@ -49,13 +49,13 @@ struct WallpaperCardView: View {
                     }
                     .overlay(alignment: .bottomLeading) {
                         if isSelected {
-                            Label("当前壁纸", systemImage: "checkmark.circle.fill")
+                            Image(systemName: "checkmark.circle.fill")
                                 .font(.caption)
                                 .foregroundStyle(.primary)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 4)
-                                .background(.thickMaterial, in: .capsule)
+                                .padding(5)
+                                .background(.thickMaterial, in: .circle)
                                 .padding(6)
+                                .accessibilityHidden(true)
                         }
                     }
                     .compositingGroup()

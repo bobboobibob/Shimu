@@ -2,43 +2,43 @@ import SwiftUI
 
 struct MenuBarRootView: View {
     @Environment(ShimuAppModel.self) private var appModel
+    @State private var selectedSection: MenuBarSection = .wallpapers
 
     var body: some View {
         @Bindable var appModel = appModel
 
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 6) {
-                Label("时幕", systemImage: "photo.on.rectangle")
-                    .font(.title2)
-                    .bold()
-                    .accessibilityIdentifier("shimu.root")
+            MenuBarHeaderView()
 
-                Text("从自己的图库快速切换桌面壁纸")
-                    .font(.body)
-                    .foregroundStyle(.primary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(20)
-
-            DesktopSceneSection()
-                .padding(.horizontal, 20)
-                .padding(.bottom, 14)
-
-            SystemAppearanceControl()
-                .padding(.horizontal, 20)
-                .padding(.bottom, 16)
+            SystemAppearanceFeedbackView()
 
             Divider()
 
-            WallpaperLibraryView()
+            MenuBarNavigationBar(selection: $selectedSection)
+
+            Group {
+                switch selectedSection {
+                case .wallpapers:
+                    WallpaperLibraryView()
+                case .scenes:
+                    DesktopSceneSection()
+                        .padding(12)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            Divider()
+
+            MenuBarFooterView()
         }
-        .frame(width: 420)
-        .frame(minHeight: 560, idealHeight: 620, maxHeight: 720)
+        .frame(width: 336)
+        .frame(minHeight: 420, idealHeight: 500, maxHeight: 620)
         .alert(
             appModel.presentedError?.title ?? "无法应用壁纸",
             isPresented: $appModel.isPresentingError
         ) { } message: {
             Text(appModel.presentedError?.message ?? "")
         }
+        .sheet(item: $appModel.desktopSceneDraft, content: DesktopSceneEditorView.init)
     }
 }

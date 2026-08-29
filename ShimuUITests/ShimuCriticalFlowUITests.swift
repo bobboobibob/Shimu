@@ -9,44 +9,70 @@ nonisolated final class ShimuCriticalFlowUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["SHIMU_UI_TEST_SCENARIO"] = "appearanceExplanation"
         app.launch()
-        XCTAssertTrue(app.descendants(matching: .any)["shimu.root"].waitForExistence(timeout: 5))
+        XCTAssertTrue(element("shimu.root", in: app).waitForExistence(timeout: 5))
 
-        let darkButton = app.buttons["appearance.dark"]
+        let darkButton = element("appearance.dark", in: app)
         XCTAssertTrue(darkButton.waitForExistence(timeout: 5))
         darkButton.click()
 
-        let explanation = app.descendants(matching: .any)["appearance.permission.explanation"]
+        let explanation = element("appearance.permission.explanation", in: app)
         XCTAssertTrue(explanation.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["appearance.permission.cancel"].exists)
         XCTAssertTrue(app.buttons["appearance.permission.continue"].exists)
-        XCTAssertFalse(darkButton.isSelected)
+        assertNotSelected(darkButton)
 
         app.buttons["appearance.permission.cancel"].click()
         XCTAssertTrue(explanation.waitForNonExistence(timeout: 5))
-        XCTAssertFalse(darkButton.isSelected)
+        assertNotSelected(darkButton)
 
         darkButton.click()
         XCTAssertTrue(explanation.waitForExistence(timeout: 5))
         app.buttons["appearance.permission.continue"].click()
         XCTAssertTrue(explanation.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(darkButton.isSelected)
+        assertSelected(darkButton)
 
-        let lightButton = app.buttons["appearance.light"]
+        let lightButton = element("appearance.light", in: app)
         lightButton.click()
-        XCTAssertTrue(lightButton.isSelected)
+        assertSelected(lightButton)
         XCTAssertFalse(explanation.exists)
+    }
+
+    @MainActor func testSwitchesBetweenWallpaperAndSceneSections() {
+        let app = launch(scenario: "loaded")
+        let wallpaperCard = app.buttons["wallpaper.card.wallpaper-1.jpg"]
+        let sceneCard = app.buttons["scene.card.00000000-0000-0000-0000-000000000001"]
+
+        XCTAssertTrue(wallpaperCard.waitForExistence(timeout: 5))
+        XCTAssertFalse(sceneCard.exists)
+
+        element("menubar.section.scenes", in: app).click()
+        XCTAssertTrue(sceneCard.waitForExistence(timeout: 5))
+        XCTAssertFalse(wallpaperCard.exists)
+
+        element("menubar.section.wallpapers", in: app).click()
+        XCTAssertTrue(wallpaperCard.waitForExistence(timeout: 5))
+        XCTAssertFalse(sceneCard.exists)
+    }
+
+    @MainActor func testQuitTerminatesApplication() {
+        let app = launch(scenario: "loaded")
+        let quitButton = element("app.quit", in: app)
+
+        XCTAssertTrue(quitButton.waitForExistence(timeout: 5))
+        quitButton.click()
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 5))
     }
 
     @MainActor func testAppearanceCreateApplyEditAndDeleteFlow() {
         let app = XCUIApplication()
         app.launchEnvironment["SHIMU_UI_TEST_SCENARIO"] = "loaded"
         app.launch()
-        XCTAssertTrue(app.descendants(matching: .any)["shimu.root"].waitForExistence(timeout: 5))
+        XCTAssertTrue(element("shimu.root", in: app).waitForExistence(timeout: 5))
 
-        let darkButton = app.buttons["appearance.dark"]
+        let darkButton = element("appearance.dark", in: app)
         XCTAssertTrue(darkButton.waitForExistence(timeout: 5))
         darkButton.click()
-        XCTAssertTrue(darkButton.isSelected)
+        assertSelected(darkButton)
 
         let wallpaperButton = app.buttons["wallpaper.card.wallpaper-1.jpg"]
         XCTAssertTrue(wallpaperButton.waitForExistence(timeout: 5))
@@ -61,6 +87,8 @@ nonisolated final class ShimuCriticalFlowUITests: XCTestCase {
         XCTAssertTrue(nameField.waitForExistence(timeout: 5))
         XCTAssertEqual(nameField.value as? String, "wallpaper-1")
         app.buttons["scene.editor.save"].click()
+
+        element("menubar.section.scenes", in: app).click()
         XCTAssertTrue(app.buttons["wallpaper-1"].waitForExistence(timeout: 5))
         app.buttons["wallpaper-1"].click()
 
@@ -78,5 +106,33 @@ nonisolated final class ShimuCriticalFlowUITests: XCTestCase {
         XCTAssertTrue(deleteButton.waitForExistence(timeout: 5))
         deleteButton.click()
         XCTAssertFalse(app.buttons["scene.card.\(knownSceneID)"].exists)
+    }
+
+    @MainActor private func launch(scenario: String) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchEnvironment["SHIMU_UI_TEST_SCENARIO"] = scenario
+        app.launch()
+        XCTAssertTrue(element("shimu.root", in: app).waitForExistence(timeout: 5))
+        return app
+    }
+
+    @MainActor private func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)[identifier]
+    }
+
+    @MainActor private func assertSelected(
+        _ element: XCUIElement,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        XCTAssertEqual(String(describing: element.value ?? ""), "1", file: file, line: line)
+    }
+
+    @MainActor private func assertNotSelected(
+        _ element: XCUIElement,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        XCTAssertEqual(String(describing: element.value ?? ""), "0", file: file, line: line)
     }
 }

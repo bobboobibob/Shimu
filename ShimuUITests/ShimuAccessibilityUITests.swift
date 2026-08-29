@@ -15,11 +15,21 @@ nonisolated final class ShimuAccessibilityUITests: XCTestCase {
         let app = launch(scenario: "loaded")
         XCTAssertTrue(element("wallpaper.card.wallpaper-1.jpg", in: app).waitForExistence(timeout: 5))
         try audit(app)
+
+        element("menubar.section.scenes", in: app).click()
+        XCTAssertTrue(
+            element(
+                "scene.card.00000000-0000-0000-0000-000000000001",
+                in: app
+            )
+            .waitForExistence(timeout: 5)
+        )
+        try audit(app)
     }
 
     @MainActor func testAppearancePermissionExplanationAccessibility() throws {
         let app = launch(scenario: "appearanceExplanation")
-        let darkButton = app.buttons["appearance.dark"]
+        let darkButton = element("appearance.dark", in: app)
         XCTAssertTrue(darkButton.waitForExistence(timeout: 5))
         darkButton.click()
         XCTAssertTrue(
@@ -47,6 +57,7 @@ nonisolated final class ShimuAccessibilityUITests: XCTestCase {
 
     @MainActor func testUnavailableSceneAccessibility() throws {
         let app = launch(scenario: "sceneUnavailable")
+        element("menubar.section.scenes", in: app).click()
         let scene = app.buttons["scene.card.00000000-0000-0000-0000-000000000001"]
         XCTAssertTrue(scene.waitForExistence(timeout: 5))
         XCTAssertFalse(scene.isEnabled)
@@ -164,6 +175,8 @@ nonisolated final class ShimuAccessibilityUITests: XCTestCase {
     @MainActor private func isKnownMainWindowElement(_ element: XCUIElement) -> Bool {
         let identifier = element.identifier
         return identifier == "shimu.root"
+            || identifier == "app.quit"
+            || identifier.hasPrefix("menubar.section.")
             || identifier == "scene.section"
             || identifier == "wallpaper.source.menu"
             || identifier.hasPrefix("scene.card.")

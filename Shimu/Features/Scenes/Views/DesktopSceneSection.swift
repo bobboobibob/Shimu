@@ -51,7 +51,6 @@ struct DesktopSceneSection: View {
         .task {
             await appModel.loadDesktopScenesIfNeeded()
         }
-        .sheet(item: $appModel.desktopSceneDraft, content: DesktopSceneEditorView.init)
         .confirmationDialog(
             "删除组合？",
             isPresented: $appModel.isPresentingSceneDeletion,
@@ -61,7 +60,7 @@ struct DesktopSceneSection: View {
                 delete(scene)
             }
             Button("取消", role: .cancel) { }
-        } message: { scene in
+        } message: { _ in
             Text("这只会删除组合，不会删除原始壁纸。当前桌面状态不会改变。")
         }
     }

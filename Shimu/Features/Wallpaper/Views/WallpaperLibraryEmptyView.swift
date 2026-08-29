@@ -4,7 +4,7 @@ struct WallpaperLibraryEmptyView: View {
     let title: String
     let systemImage: String
     let message: String
-    @Binding var isFolderImporterPresented: Bool
+    let chooseFolder: () -> Void
 
     var body: some View {
         VStack(spacing: 12) {
@@ -21,9 +21,11 @@ struct WallpaperLibraryEmptyView: View {
                 .foregroundStyle(.primary)
                 .multilineTextAlignment(.center)
 
-            Button("选择壁纸文件夹", systemImage: "folder.badge.plus") {
-                isFolderImporterPresented = true
-            }
+            Button(
+                "选择壁纸文件夹",
+                systemImage: "folder.badge.plus",
+                action: chooseFolder
+            )
             .frame(minHeight: 44)
             .accessibilityIdentifier("wallpaper.folder.choose.empty")
         }

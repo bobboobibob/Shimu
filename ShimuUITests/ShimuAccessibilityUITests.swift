@@ -8,12 +8,14 @@ nonisolated final class ShimuAccessibilityUITests: XCTestCase {
     @MainActor func testOnboardingAccessibility() throws {
         let app = launch(scenario: "onboarding")
         XCTAssertTrue(app.buttons["wallpaper.folder.choose.empty"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.menuButtons["wallpaper.source.menu"].exists)
         try audit(app)
     }
 
     @MainActor func testLoadedGalleryAccessibility() throws {
         let app = launch(scenario: "loaded")
         XCTAssertTrue(element("wallpaper.card.wallpaper-1.jpg", in: app).waitForExistence(timeout: 5))
+        XCTAssertTrue(app.menuButtons["wallpaper.source.menu"].exists)
         try audit(app)
 
         element("menubar.section.scenes", in: app).click()
@@ -24,6 +26,7 @@ nonisolated final class ShimuAccessibilityUITests: XCTestCase {
             )
             .waitForExistence(timeout: 5)
         )
+        XCTAssertTrue(app.menuButtons["wallpaper.source.menu"].exists)
         try audit(app)
     }
 

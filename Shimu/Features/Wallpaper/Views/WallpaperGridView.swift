@@ -7,12 +7,13 @@ struct WallpaperGridView: View {
     let thumbnailService: WallpaperThumbnailService
 
     private let columns = [
-        GridItem(.adaptive(minimum: 120, maximum: 180), spacing: 12),
+        GridItem(.flexible(), spacing: 8),
+        GridItem(.flexible(), spacing: 8),
     ]
 
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: columns, spacing: 12) {
+            LazyVGrid(columns: columns, spacing: 8) {
                 ForEach(items) { item in
                     WallpaperCardView(
                         item: item,
@@ -22,8 +23,8 @@ struct WallpaperGridView: View {
                     )
                 }
             }
-            .padding(16)
+            .padding(12)
         }
+        .accessibilityIdentifier("wallpaper.grid")
     }
 }
-

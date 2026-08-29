@@ -16,9 +16,12 @@ struct WallpaperCardView: View {
     }
 
     var body: some View {
-        VStack(spacing: 6) {
+        ZStack(alignment: .topTrailing) {
             Button(action: applyWallpaper) {
-                VStack(alignment: .leading, spacing: 8) {
+                ZStack(alignment: .bottomLeading) {
+                    Color.clear
+                        .aspectRatio(16 / 9, contentMode: .fit)
+
                     Group {
                         if let thumbnail {
                             Image(decorative: thumbnail, scale: 1)
@@ -35,41 +38,48 @@ struct WallpaperCardView: View {
                                 .controlSize(.small)
                         }
                     }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 88)
-                    .background(.quaternary)
-                    .clipShape(.rect(cornerRadius: 8))
-
-                    Text(item.displayName)
-                        .font(.callout)
-                        .lineLimit(2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                     if isSelected {
                         Label("当前壁纸", systemImage: "checkmark.circle.fill")
                             .font(.caption)
                             .foregroundStyle(.primary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 4)
+                            .background(.thickMaterial, in: .capsule)
+                            .padding(6)
                     }
                 }
-                .padding(8)
-                .background(.quaternary, in: .rect(cornerRadius: 10))
+                .background(.quaternary)
+                .compositingGroup()
+                .clipShape(.rect(cornerRadius: 8))
                 .overlay {
-                    RoundedRectangle(cornerRadius: 10)
+                    RoundedRectangle(cornerRadius: 8)
                         .stroke(isSelected ? Color.accentColor : .clear, lineWidth: 2)
                 }
             }
             .buttonStyle(.plain)
-            .frame(minHeight: 44)
             .disabled(isApplying)
+            .help(item.displayName)
             .accessibilityLabel("\(accessibilityName) 壁纸") // [VERIFY] 保留可识别的文件名并去掉扩展名噪音
             .accessibilityInputLabels([item.displayName, accessibilityName])
-            .accessibilityValue(isSelected ? "当前壁纸" : "")
+            .accessibilityValue(accessibilityValue)
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             .accessibilityIdentifier("wallpaper.card.\(item.displayName)")
 
-            Button("存为组合", systemImage: "plus.rectangle.on.rectangle", action: createScene)
-                .frame(minHeight: 44)
+            Button(action: createScene) {
+                Label("存为组合", systemImage: "plus.rectangle.on.rectangle")
+                    .labelStyle(.iconOnly)
+                    .padding(5)
+                    .background(.thickMaterial, in: .rect(cornerRadius: 6))
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
+            }
+                .buttonStyle(.plain)
                 .disabled(isApplying)
+                .help("将 \(item.displayName) 存为组合")
+                .accessibilityLabel("存为组合") // [VERIFY] 与现有可见动作名称一致
+                .accessibilityInputLabels(["存为组合", "将 \(accessibilityName) 存为组合"])
                 .accessibilityIdentifier("wallpaper.scene.create.\(item.displayName)")
         }
         .task(id: item.thumbnailCacheKey) {
@@ -77,6 +87,16 @@ struct WallpaperCardView: View {
             guard !Task.isCancelled else { return }
             thumbnail = image
             hasThumbnailFailure = image == nil
+        }
+    }
+
+    private var accessibilityValue: String {
+        if isSelected {
+            "当前壁纸"
+        } else if hasThumbnailFailure {
+            "预览不可用"
+        } else {
+            ""
         }
     }
 

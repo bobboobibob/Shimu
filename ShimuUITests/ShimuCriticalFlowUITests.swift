@@ -41,16 +41,21 @@ nonisolated final class ShimuCriticalFlowUITests: XCTestCase {
         let app = launch(scenario: "loaded")
         let wallpaperCard = app.buttons["wallpaper.card.wallpaper-1.jpg"]
         let sceneCard = app.buttons["scene.card.00000000-0000-0000-0000-000000000001"]
+        let sourceMenu = app.menuButtons["wallpaper.source.menu"]
 
+        assertSelected(element("menubar.section.wallpapers", in: app))
         XCTAssertTrue(wallpaperCard.waitForExistence(timeout: 5))
+        XCTAssertTrue(sourceMenu.waitForExistence(timeout: 5))
         XCTAssertFalse(sceneCard.exists)
 
         element("menubar.section.scenes", in: app).click()
         XCTAssertTrue(sceneCard.waitForExistence(timeout: 5))
+        XCTAssertTrue(sourceMenu.exists)
         XCTAssertFalse(wallpaperCard.exists)
 
         element("menubar.section.wallpapers", in: app).click()
         XCTAssertTrue(wallpaperCard.waitForExistence(timeout: 5))
+        XCTAssertTrue(sourceMenu.exists)
         XCTAssertFalse(sceneCard.exists)
     }
 

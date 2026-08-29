@@ -4,11 +4,17 @@ import SwiftUI
 struct DesktopSceneCardView: View {
     @Environment(ShimuAppModel.self) private var appModel
     @State private var thumbnail: CGImage?
+    @State private var isHovering = false
+    @FocusState private var isMenuFocused: Bool
 
     let scene: DesktopScene
 
     private var isUnavailable: Bool {
         appModel.unavailableSceneIDs.contains(scene.id)
+    }
+
+    private var showsContextualControls: Bool {
+        isHovering || isMenuFocused
     }
 
     var body: some View {
@@ -57,6 +63,7 @@ struct DesktopSceneCardView: View {
 
                     Image(systemName: "play.circle")
                         .font(.title3)
+                        .opacity(showsContextualControls ? 1 : 0)
                         .accessibilityHidden(true)
                 }
                 .padding(.leading, 8)
@@ -88,7 +95,10 @@ struct DesktopSceneCardView: View {
                     .contentShape(.rect)
             }
             .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .opacity(showsContextualControls ? 1 : 0)
             .disabled(appModel.isGlobalSystemWriteInProgress)
+            .focused($isMenuFocused)
             .help("\(scene.name) 组合操作")
             .accessibilityLabel("\(scene.name) 组合操作") // [VERIFY] 使用可见组合名区分同名菜单
             .accessibilityInputLabels([
@@ -98,7 +108,12 @@ struct DesktopSceneCardView: View {
             ])
             .accessibilityIdentifier("scene.menu.\(scene.id.uuidString)")
         }
-        .background(.quaternary, in: .rect(cornerRadius: 8))
+        .background {
+            RoundedRectangle(cornerRadius: 8)
+                .fill(.quaternary)
+                .opacity(showsContextualControls ? 1 : 0)
+        }
+        .onHover { isHovering = $0 }
         .task(id: scene.wallpaperBookmark) {
             thumbnail = nil
             let image = await appModel.desktopScenePreview(for: scene)

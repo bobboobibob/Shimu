@@ -10,6 +10,24 @@ struct SystemAppearanceControl: View {
 
     var body: some View {
         HStack(spacing: 6) {
+            if appModel.isChangingAppearance {
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityLabel("正在切换系统外观") // [VERIFY] 与可见任务状态一致
+            }
+
+            Button(action: openWallpaperSettings) {
+                Label("打开系统壁纸设置", systemImage: "photo.on.rectangle.angled")
+                    .labelStyle(.iconOnly)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .help("打开系统壁纸设置")
+            .accessibilityLabel("打开系统壁纸设置") // [VERIFY] 与按钮的系统跳转目标一致
+            .accessibilityInputLabels(["打开系统壁纸设置", "壁纸设置"])
+            .accessibilityIdentifier("system.wallpaper.settings")
+
             Button(action: toggleAppearance) {
                 Label("切换系统外观", systemImage: appearanceSystemImage)
                     .labelStyle(.iconOnly)
@@ -25,24 +43,6 @@ struct SystemAppearanceControl: View {
             .accessibilityHint(appearanceToggleHint)
             .accessibilityInputLabels(["切换系统外观", "系统外观"])
             .accessibilityIdentifier("appearance.toggle")
-
-            Button(action: openWallpaperSettings) {
-                Label("打开系统壁纸设置", systemImage: "photo.on.rectangle.angled")
-                    .labelStyle(.iconOnly)
-                    .frame(width: 44, height: 44)
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .help("打开系统壁纸设置")
-            .accessibilityLabel("打开系统壁纸设置") // [VERIFY] 与按钮的系统跳转目标一致
-            .accessibilityInputLabels(["打开系统壁纸设置", "壁纸设置"])
-            .accessibilityIdentifier("system.wallpaper.settings")
-
-            if appModel.isChangingAppearance {
-                ProgressView()
-                    .controlSize(.small)
-                    .accessibilityLabel("正在切换系统外观") // [VERIFY] 与可见任务状态一致
-            }
         }
         .task {
             await appModel.refreshSystemAppearance()

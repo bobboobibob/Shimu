@@ -67,7 +67,6 @@ struct WallpaperCardView: View {
             }
             .buttonStyle(.plain)
             .disabled(isApplying)
-            .help(item.displayName)
             .accessibilityLabel("\(accessibilityName) 壁纸") // [VERIFY] 保留可识别的文件名并去掉扩展名噪音
             .accessibilityInputLabels([item.displayName, accessibilityName])
             .accessibilityValue(accessibilityValue)
@@ -77,16 +76,15 @@ struct WallpaperCardView: View {
             Button(action: createScene) {
                 Label("存为组合", systemImage: "plus.rectangle.on.rectangle")
                     .labelStyle(.iconOnly)
-                    .padding(5)
-                    .background(.thickMaterial, in: .rect(cornerRadius: 6))
-                    .frame(width: 44, height: 44)
+                    .padding(6)
+                    .frame(width: 44, height: 44, alignment: .topTrailing)
                     .contentShape(.rect)
                     .opacity(isCreateSceneVisible ? 1 : 0)
             }
             .buttonStyle(.plain)
             .disabled(isApplying)
             .focused($isCreateSceneFocused)
-            .help("将 \(item.displayName) 存为组合")
+            .help("存为组合")
             .accessibilityLabel("存为组合") // [VERIFY] 与现有可见动作名称一致
             .accessibilityInputLabels(["存为组合", "将 \(accessibilityName) 存为组合"])
             .accessibilityIdentifier("wallpaper.scene.create.\(item.displayName)")

@@ -2,10 +2,6 @@ import AppKit
 import SwiftUI
 
 struct MenuBarFooterView: View {
-    private var version: String? {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-    }
-
     var body: some View {
         HStack(spacing: 8) {
             SettingsLink {
@@ -19,14 +15,6 @@ struct MenuBarFooterView: View {
             .accessibilityLabel("设置") // [VERIFY] 与设置入口和帮助文案一致
             .accessibilityInputLabels(["设置", "打开设置"])
             .accessibilityIdentifier("app.settings")
-
-            Spacer(minLength: 0)
-
-            if let version {
-                Text("v\(version)")
-                    .font(.caption)
-                    .foregroundStyle(.primary)
-            }
 
             Spacer(minLength: 0)
 

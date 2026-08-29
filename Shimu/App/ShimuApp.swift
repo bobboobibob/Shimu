@@ -24,5 +24,9 @@ struct ShimuApp: App {
                 .environment(appModel)
         }
         .menuBarExtraStyle(.window)
+
+        Settings {
+            WallpaperSyncSettingsView()
+        }
     }
 }

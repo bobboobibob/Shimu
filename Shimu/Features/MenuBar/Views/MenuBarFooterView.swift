@@ -8,6 +8,20 @@ struct MenuBarFooterView: View {
 
     var body: some View {
         HStack(spacing: 8) {
+            SettingsLink {
+                Label("设置", systemImage: "gear")
+                    .labelStyle(.iconOnly)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .help("设置")
+            .accessibilityLabel("设置") // [VERIFY] 与设置入口和帮助文案一致
+            .accessibilityInputLabels(["设置", "打开设置"])
+            .accessibilityIdentifier("app.settings")
+
+            Spacer(minLength: 0)
+
             if let version {
                 Text("v\(version)")
                     .font(.caption)
@@ -22,11 +36,11 @@ struct MenuBarFooterView: View {
                     .frame(width: 44, height: 44)
                     .contentShape(.rect)
             }
-                .buttonStyle(.plain)
-                .help("退出时幕")
-                .accessibilityLabel("退出时幕") // [VERIFY] 与退出动作和帮助文案一致
-                .accessibilityInputLabels(["退出时幕", "退出"])
-                .accessibilityIdentifier("app.quit")
+            .buttonStyle(.plain)
+            .help("退出时幕")
+            .accessibilityLabel("退出时幕") // [VERIFY] 与退出动作和帮助文案一致
+            .accessibilityInputLabels(["退出时幕", "退出"])
+            .accessibilityIdentifier("app.quit")
         }
         .padding(.horizontal, 12)
     }

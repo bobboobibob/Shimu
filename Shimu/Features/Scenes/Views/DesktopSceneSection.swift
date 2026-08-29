@@ -2,38 +2,36 @@ import SwiftUI
 
 struct DesktopSceneSection: View {
     @Environment(ShimuAppModel.self) private var appModel
+    @Binding var selectedSection: MenuBarSection
 
     var body: some View {
         @Bindable var appModel = appModel
 
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Label("组合", systemImage: "rectangle.3.group")
-                    .font(.headline)
-                    .accessibilityIdentifier("scene.section")
-
-                Spacer(minLength: 0)
-
-                if appModel.isApplyingScene {
-                    ProgressView()
-                        .controlSize(.small)
-                        .accessibilityLabel("正在应用组合") // [VERIFY] 与可见任务状态一致
-                }
+            if appModel.isApplyingScene {
+                ProgressView("正在应用组合…")
+                    .controlSize(.small)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             if appModel.desktopScenes.isEmpty {
-                Text("在壁纸卡片中选择“存为组合”，即可一键切换壁纸和系统外观。")
-                    .font(.callout)
-                    .foregroundStyle(.primary)
+                ContentUnavailableView {
+                    Label("还没有组合", systemImage: "rectangle.3.group")
+                } description: {
+                    Text("在壁纸库中选择一张图片并存为组合。")
+                } actions: {
+                    Button("前往壁纸库", systemImage: "photo.on.rectangle", action: openWallpapers)
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("scene.empty.open-wallpapers")
+                }
             } else {
-                ScrollView(.horizontal) {
-                    LazyHStack(alignment: .top, spacing: 10) {
+                ScrollView {
+                    LazyVStack(spacing: 6) {
                         ForEach(appModel.desktopScenes) { scene in
                             DesktopSceneCardView(scene: scene)
                         }
                     }
                 }
-                .scrollIndicators(.hidden)
             }
 
             if let status = appModel.desktopSceneStatus {
@@ -48,6 +46,8 @@ struct DesktopSceneSection: View {
                     .foregroundStyle(.primary)
             }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("scene.section")
         .task {
             await appModel.loadDesktopScenesIfNeeded()
         }
@@ -69,6 +69,10 @@ struct DesktopSceneSection: View {
         Task { @MainActor in
             await appModel.deleteDesktopScene(scene)
         }
+    }
+
+    private func openWallpapers() {
+        selectedSection = .wallpapers
     }
 
     private func statusSystemImage(_ status: DesktopSceneStatus) -> String {

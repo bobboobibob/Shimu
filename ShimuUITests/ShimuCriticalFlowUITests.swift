@@ -68,6 +68,20 @@ nonisolated final class ShimuCriticalFlowUITests: XCTestCase {
         XCTAssertTrue(app.wait(for: .notRunning, timeout: 5))
     }
 
+    @MainActor func testEmptySceneSectionReturnsToWallpaperLibrary() {
+        let app = launch(scenario: "onboarding")
+
+        element("menubar.section.scenes", in: app).click()
+        let openWallpapersButton = app.buttons["scene.empty.open-wallpapers"]
+        XCTAssertTrue(openWallpapersButton.waitForExistence(timeout: 5))
+
+        openWallpapersButton.click()
+        XCTAssertTrue(
+            app.buttons["wallpaper.folder.choose.empty"].waitForExistence(timeout: 5)
+        )
+        assertSelected(element("menubar.section.wallpapers", in: app))
+    }
+
     @MainActor func testAppearanceCreateApplyEditAndDeleteFlow() {
         let app = XCUIApplication()
         app.launchEnvironment["SHIMU_UI_TEST_SCENARIO"] = "loaded"

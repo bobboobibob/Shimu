@@ -28,7 +28,7 @@ struct MenuBarRootView: View {
                 case .wallpapers:
                     WallpaperLibraryView(chooseFolder: presentFolderImporter)
                 case .scenes:
-                    DesktopSceneSection()
+                    DesktopSceneSection(selectedSection: $selectedSection)
                         .padding(12)
                 }
             }

@@ -62,9 +62,12 @@ nonisolated final class ShimuAccessibilityUITests: XCTestCase {
         let app = launch(scenario: "sceneUnavailable")
         element("menubar.section.scenes", in: app).click()
         let scene = app.buttons["scene.card.00000000-0000-0000-0000-000000000001"]
+        let sceneMenu = app.menuButtons["scene.menu.00000000-0000-0000-0000-000000000001"]
         XCTAssertTrue(scene.waitForExistence(timeout: 5))
         XCTAssertFalse(scene.isEnabled)
         XCTAssertTrue((scene.value as? String)?.contains("图片不可用") == true)
+        XCTAssertTrue(sceneMenu.exists)
+        XCTAssertTrue(sceneMenu.isEnabled)
         try audit(app)
     }
 

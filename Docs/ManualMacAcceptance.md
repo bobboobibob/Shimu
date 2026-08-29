@@ -32,6 +32,9 @@ rtk plutil -p /tmp/ShimuRuntimeSigned/Build/Products/Debug/Shimu.app/Contents/In
 - 全量单元测试 60 项、参数化运行 63 次通过：`/tmp/Shimu-Final-Step3-Unit.xcresult`。
 - 全部 UI 测试 8 项通过：6 个状态执行完整无障碍审计，2 个关键流程覆盖场景操作和首次外观说明的显示、取消、继续及后续直接切换；结果为 `/tmp/Shimu-Final-Step3-UI.xcresult`。
 - 正常签名 Debug 与 Release build、entitlement 回读、Info.plist 核对和严格签名验证通过；Release 不包含 Debug-only UI 测试场景或 fixture 字符串。
+- 本轮菜单栏 UI 重构后，全量单元测试仍为 60 项、参数化运行 63 次、0 失败：`/tmp/Shimu-MenuBar-Step3-Unit.xcresult`。
+- 本轮全部 UI 测试为 11 项、0 失败：6 个状态执行完整无障碍审计，5 个关键流程覆盖外观说明、组合完整流程、壁纸／组合页签、空组合返回壁纸库和退出进程；结果为 `/tmp/Shimu-MenuBar-Step3-UI-Final.xcresult`。SwiftUI Pro 调整组合菜单 Voice Control input label 后，6 个无障碍场景再次全部通过：`/tmp/Shimu-MenuBar-Step3-Accessibility-Final.xcresult`。
+- 本轮正常构建的 Debug 与 Release App 分别位于 `/tmp/Shimu-MenuBar-Step3-Debug/Build/Products/Debug/Shimu.app` 和 `/tmp/Shimu-MenuBar-Step3-Release/Build/Products/Release/Shimu.app`。Release 严格签名校验通过，Info.plist 为 `com.alcolife.shimu`、版本 `0.1.0`、最低 macOS 14、`LSUIElement=true`，且未包含 Debug-only UI 测试场景、测试窗口标题或测试壁纸 fixture 字符串。
 
 按 Boo 要求，本轮不再通过屏幕点击执行下列真实 Mac 验收，安装后仍需人工完成：
 
@@ -49,11 +52,16 @@ rtk plutil -p /tmp/ShimuRuntimeSigned/Build/Products/Debug/Shimu.app/Contents/In
 - 菜单栏显示“时幕”图标。
 - Dock 和 Command-Tab 不显示多余 App 图标。
 - 弹窗可反复打开和关闭，不生成普通窗口。
+- 弹窗按“顶部品牌与系统外观、反馈、页签、当前内容、底栏”排列；同一时间只显示“壁纸库”或“我的组合”。
+- 底栏显示真实版本；点击“退出时幕”后菜单栏图标消失，系统中不再存在时幕进程。
 - Release 启动不会出现“时幕 UI 测试”窗口或测试数据。
 
 ## 壁纸文件夹与图片
 
 - 选择包含 JPEG、PNG、HEIC 的文件夹后，只展示第一层支持图片。
+- 壁纸库稳定显示两列 16:9 缩略图；当前壁纸同时使用强调色描边、图标和文字语义。
+- 页签栏右侧“壁纸来源”Menu 在两个页签下都可用，可以选择文件夹或单张图片。
+- “存为组合”入口始终可见并可聚焦，不需要先悬停才能操作。
 - 退出并重新打开 App 后，文件夹授权和图库恢复。
 - 更换文件夹后旧授权释放，新图库正确加载。
 - 删除、移动、损坏图片时只影响对应卡片或组合。
@@ -68,6 +76,8 @@ rtk plutil -p /tmp/ShimuRuntimeSigned/Build/Products/Debug/Shimu.app/Contents/In
 
 ## 场景组合
 
+- “我的组合”使用纵向列表，每行显示缩略图、组合名、外观说明、应用入口和操作 Menu。
+- 没有组合时显示原生空状态；“前往壁纸库”能够切回壁纸页签。
 - 创建“工作／浅色”和“夜晚／深色”，单击后壁纸与外观都正确。
 - 编辑名称和外观后保留同一组合身份。
 - 删除组合不会删除原图，也不会改变当前桌面。
@@ -77,7 +87,7 @@ rtk plutil -p /tmp/ShimuRuntimeSigned/Build/Products/Debug/Shimu.app/Contents/In
 
 ## 辅助功能
 
-- VoiceOver 按逻辑顺序读取标题、组合、外观、图库和操作。
+- VoiceOver 按逻辑顺序读取顶部品牌与外观、反馈、页签、当前内容和底栏。
 - VoiceOver 能听到壁纸文件名、场景名、浅色／深色、当前／不可用状态。
 - Voice Control“显示名称”覆盖所有按钮；“轻点浅色”“轻点深色”“轻点存为组合”可执行。
 - 同名“组合操作”可通过场景名区分。

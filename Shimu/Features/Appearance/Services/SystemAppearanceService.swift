@@ -1,3 +1,5 @@
+import AppKit
+
 @MainActor
 final class SystemAppearanceService: SystemAppearanceServicing {
     static let readModeScript = """
@@ -23,12 +25,28 @@ final class SystemAppearanceService: SystemAppearanceServicing {
     """
 
     private let runner: any AppleScriptRunning
+    private let appearanceNameProvider: () -> NSAppearance.Name?
 
-    init(runner: any AppleScriptRunning) {
+    init(
+        runner: any AppleScriptRunning,
+        appearanceNameProvider: @escaping () -> NSAppearance.Name? = {
+            NSApplication.shared.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua])
+        }
+    ) {
         self.runner = runner
+        self.appearanceNameProvider = appearanceNameProvider
     }
 
     func currentMode() throws -> SystemAppearanceMode {
+        switch appearanceNameProvider() {
+        case .darkAqua:
+            return .dark
+        case .aqua:
+            return .light
+        default:
+            break
+        }
+
         do {
             return try runner.booleanResult(for: Self.readModeScript) ? .dark : .light
         } catch {

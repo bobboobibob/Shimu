@@ -4,12 +4,50 @@ import Testing
 @Suite("系统外观服务")
 @MainActor
 struct SystemAppearanceServiceTests {
-    @Test("脚本 true 映射为深色模式")
+    @Test("读取当前模式不依赖自动化脚本")
+    func readsCurrentModeWithoutAutomationScript() throws {
+        // Given
+        let runner = AppleScriptRunningSpyingStub()
+        runner.booleanErrorToThrow = AppleScriptRunnerError.malformedResult
+        let service = SystemAppearanceService(
+            runner: runner,
+            appearanceNameProvider: { .darkAqua }
+        )
+
+        // When
+        let mode = try service.currentMode()
+
+        // Then
+        #expect(mode == .dark)
+        #expect(runner.booleanScripts.isEmpty)
+    }
+
+    @Test("原生浅色外观映射为浅色模式")
+    func mapsAquaToLightMode() throws {
+        // Given
+        let runner = AppleScriptRunningSpyingStub()
+        let service = SystemAppearanceService(
+            runner: runner,
+            appearanceNameProvider: { .aqua }
+        )
+
+        // When
+        let mode = try service.currentMode()
+
+        // Then
+        #expect(mode == .light)
+        #expect(runner.booleanScripts.isEmpty)
+    }
+
+    @Test("原生读取不可用时脚本 true 映射为深色模式")
     func mapsTrueToDarkMode() throws {
         // Given
         let runner = AppleScriptRunningSpyingStub()
         runner.booleanResultToReturn = true
-        let service = SystemAppearanceService(runner: runner)
+        let service = SystemAppearanceService(
+            runner: runner,
+            appearanceNameProvider: { nil }
+        )
 
         // When
         let mode = try service.currentMode()
@@ -19,12 +57,15 @@ struct SystemAppearanceServiceTests {
         #expect(runner.booleanScripts == [SystemAppearanceService.readModeScript])
     }
 
-    @Test("脚本 false 映射为浅色模式")
+    @Test("原生读取不可用时脚本 false 映射为浅色模式")
     func mapsFalseToLightMode() throws {
         // Given
         let runner = AppleScriptRunningSpyingStub()
         runner.booleanResultToReturn = false
-        let service = SystemAppearanceService(runner: runner)
+        let service = SystemAppearanceService(
+            runner: runner,
+            appearanceNameProvider: { nil }
+        )
 
         // When
         let mode = try service.currentMode()
@@ -56,7 +97,10 @@ struct SystemAppearanceServiceTests {
         // Given
         let runner = AppleScriptRunningSpyingStub()
         runner.booleanErrorToThrow = AppleScriptRunnerError.executionFailed(number: -1743)
-        let service = SystemAppearanceService(runner: runner)
+        let service = SystemAppearanceService(
+            runner: runner,
+            appearanceNameProvider: { nil }
+        )
 
         // Then
         #expect(throws: SystemAppearanceError.permissionDenied) {
@@ -82,7 +126,10 @@ struct SystemAppearanceServiceTests {
         // Given
         let runner = AppleScriptRunningSpyingStub()
         runner.booleanErrorToThrow = AppleScriptRunnerError.malformedResult
-        let service = SystemAppearanceService(runner: runner)
+        let service = SystemAppearanceService(
+            runner: runner,
+            appearanceNameProvider: { nil }
+        )
 
         // Then
         #expect(throws: SystemAppearanceError.malformedResult) {

@@ -224,11 +224,7 @@ final class ShimuAppModel {
     }
 
     func refreshSystemAppearance() async {
-        guard appearanceExplanationStore?.hasExplained == true,
-              let systemAppearance
-        else {
-            return
-        }
+        guard let systemAppearance else { return }
 
         await Task.yield()
         do {

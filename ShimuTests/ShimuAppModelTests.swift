@@ -230,6 +230,30 @@ struct ShimuAppModelTests {
         #expect(appearance.setModeCalls.isEmpty)
     }
 
+    @Test("首次启动也读取当前系统外观")
+    func refreshesAppearanceBeforeAutomationExplanation() async {
+        // Given
+        let appearance = SystemAppearanceServicingSpyingStub()
+        appearance.currentModeToReturn = .dark
+        let explanationStore = AppearanceAutomationExplanationStoringSpyingStub()
+        explanationStore.hasExplained = false
+        let model = ShimuAppModel(
+            wallpaperApplier: DesktopWallpaperApplyingSpyingStub(),
+            resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
+            systemAppearance: appearance,
+            appearanceExplanationStore: explanationStore
+        )
+
+        // When
+        await model.refreshSystemAppearance()
+
+        // Then
+        #expect(model.systemAppearanceMode == .dark)
+        #expect(appearance.currentModeCallCount == 1)
+        #expect(explanationStore.hasExplained == false)
+        #expect(appearance.setModeCalls.isEmpty)
+    }
+
     @Test("取消权限说明不会执行脚本")
     func cancelsAutomationExplanation() async {
         // Given

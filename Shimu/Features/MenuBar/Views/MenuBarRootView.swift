@@ -38,8 +38,7 @@ struct MenuBarRootView: View {
 
             MenuBarFooterView()
         }
-        .frame(width: 336)
-        .frame(minHeight: 420, idealHeight: 500, maxHeight: 620)
+        .frame(width: 336, height: 640)
         .alert(
             appModel.presentedError?.title ?? "无法应用壁纸",
             isPresented: $appModel.isPresentingError

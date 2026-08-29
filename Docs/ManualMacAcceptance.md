@@ -23,6 +23,27 @@ rtk plutil -p /tmp/ShimuRuntimeSigned/Build/Products/Debug/Shimu.app/Contents/In
 
 本机 ad-hoc 签名 build 只可证明本机运行能力，不等于 Developer ID、公证、Gatekeeper 或公开分发已经通过。
 
+## 本轮验证状态（2026-08-28）
+
+已获得的证据：
+
+- Boo 已在步骤 1 的正确签名 App 中确认：壁纸文件夹可以读取，macOS 全局浅色／深色可以切换。
+- 容器内已存在持久壁纸文件夹书签和 Automation 说明状态；未读取或记录书签二进制内容。
+- 全量单元测试 60 项、参数化运行 63 次通过：`/tmp/Shimu-Final-Step3-Unit.xcresult`。
+- 全部 UI 测试 8 项通过：6 个状态执行完整无障碍审计，2 个关键流程覆盖场景操作和首次外观说明的显示、取消、继续及后续直接切换；结果为 `/tmp/Shimu-Final-Step3-UI.xcresult`。
+- 正常签名 Debug 与 Release build、entitlement 回读、Info.plist 核对和严格签名验证通过；Release 不包含 Debug-only UI 测试场景或 fixture 字符串。
+
+按 Boo 要求，本轮不再通过屏幕点击执行下列真实 Mac 验收，安装后仍需人工完成：
+
+- 退出并重新启动后确认图库授权、缩略图和系统外观状态恢复。
+- 创建“工作／浅色”和“夜晚／深色”两个真实组合并分别应用。
+- 在系统设置中拒绝、撤销、恢复 Automation 权限，并验证错误与重试。
+- 单显示器／多显示器壁纸、快速连续切换和长时间资源稳定性。
+- VoiceOver、Voice Control、Full Keyboard Access、最大文字尺寸和各显示辅助设置。
+- Developer ID、公证、Gatekeeper 和另一台未安装 Xcode 的 Mac。
+
+本机产物是 ad-hoc 签名，不是可公开分发版本；当前没有 `Developer ID Application` 身份。
+
 ## 首次启动与菜单栏
 
 - 菜单栏显示“时幕”图标。

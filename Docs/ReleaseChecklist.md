@@ -27,6 +27,10 @@ macOS UI 测试还必须真实运行，只有 `build-for-testing` 成功不等�
 
 当前验证记录（2026-08-28）：默认 Xcode 26.6 能完成 UI test build，但在启动前受 `DebuggerVersionStore/no debugger version` 阻塞；同一源码改用本机 Xcode 27 beta 后，5 个状态无障碍审计和 1 个关键流程测试共 6 项全部通过，结果包为 `/tmp/Shimu-Step5-AllUI-Final-3.xcresult`。测试框架另报告 2 条 `[Internal]` QoS priority-inversion runtime warning，未关联到测试失败或应用源码。全量单元测试 60 项、参数化运行 63 次通过，结果包为 `/tmp/Shimu-Step5-Unit-Final-2.xcresult`；无签名 Release build 同轮通过。以上 `/tmp` 路径都是临时证据，不属于发布物。
 
+本轮故障修复验证记录（2026-08-28）：全量单元测试 60 项、参数化运行 63 次通过，结果包为 `/tmp/Shimu-Final-Step3-Unit.xcresult`；Xcode 27 beta 真实运行 6 个状态无障碍审计和 2 个关键流程测试，共 8 项、0 失败，结果包为 `/tmp/Shimu-Final-Step3-UI.xcresult`。UI 测试框架仍报告 2 条 `[Internal]` QoS priority-inversion runtime warning，未关联到失败或具体 App 源码。正常签名的 Debug 与 Release build 均通过，产物分别位于 `/tmp/Shimu-Final-Step3-Debug/Build/Products/Debug/Shimu.app` 和 `/tmp/Shimu-Final-Release-Step3/Build/Products/Release/Shimu.app`；两者签名 Identifier 均为 `com.alcolife.shimu`，完整包含 Sandbox、用户选择只读文件、App-scoped bookmark 和 Apple Events entitlement，严格签名验证通过。Release 未包含 UI 测试场景、测试窗口标题或测试壁纸 fixture 字符串。
+
+本轮 Debug/Release 仅为本机 ad-hoc 签名，`TeamIdentifier` 为空且 Release 仍带开发调试 entitlement，不是公开分发物。Keychain 当前只有 Apple Development 与 Apple Distribution 身份，没有 `Developer ID Application`；Developer ID 签名、公证、staple、Gatekeeper 和另一台 Mac 验证均未执行。Boo 已在正确签名 App 中确认壁纸文件夹可读取、macOS 全局浅色／深色可切换；按 Boo 要求，后续真实屏幕点击验收跳过，场景组合、重启恢复、Automation 拒绝／恢复和辅助技术实机项目仍待安装后人工验收。
+
 UI 审计只过滤精确匹配的框架伪元素：`NSHostingController` 根容器、SwiftUI sheet 容器、模态弹窗背后的不可操作主窗口控件、系统 Touch Bar 镜像，以及已由可读子按钮覆盖的布局容器。菜单和场景操作另外通过实际点击流程验证；这些过滤不能替代 VoiceOver、Voice Control 和 Full Keyboard Access 的真实 Mac 验收。
 
 ## 2. 签名前置条件

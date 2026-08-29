@@ -32,5 +32,6 @@ struct MenuBarNavigationBar: View {
             )
         }
         .padding(.horizontal, 12)
+        .padding(.vertical, 8)
     }
 }

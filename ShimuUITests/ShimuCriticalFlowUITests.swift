@@ -59,6 +59,16 @@ nonisolated final class ShimuCriticalFlowUITests: XCTestCase {
         XCTAssertFalse(sceneCard.exists)
     }
 
+    @MainActor func testWallpaperCardUsesSixteenByNineFrame() {
+        let app = launch(scenario: "loaded")
+        let wallpaperCard = app.buttons["wallpaper.card.wallpaper-1.jpg"]
+        XCTAssertTrue(wallpaperCard.waitForExistence(timeout: 5))
+
+        let expectedAspectRatio = CGFloat(16.0 / 9.0)
+        let actualAspectRatio = wallpaperCard.frame.width / wallpaperCard.frame.height
+        XCTAssertEqual(actualAspectRatio, expectedAspectRatio, accuracy: 0.05)
+    }
+
     @MainActor func testQuitTerminatesApplication() {
         let app = launch(scenario: "loaded")
         let quitButton = element("app.quit", in: app)

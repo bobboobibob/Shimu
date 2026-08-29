@@ -53,6 +53,7 @@ nonisolated final class ShimuAccessibilityUITests: XCTestCase {
         let app = launch(scenario: "loaded")
         let createButton = app.buttons["wallpaper.scene.create.wallpaper-1.jpg"]
         XCTAssertTrue(createButton.waitForExistence(timeout: 5))
+        createButton.hover()
         createButton.click()
         XCTAssertTrue(app.textFields["scene.editor.name"].waitForExistence(timeout: 5))
         try audit(app)

@@ -5,6 +5,8 @@ struct WallpaperCardView: View {
     @Environment(ShimuAppModel.self) private var appModel
     @State private var thumbnail: CGImage?
     @State private var hasThumbnailFailure = false
+    @State private var isHovering = false
+    @FocusState private var isCreateSceneFocused: Bool
 
     let item: WallpaperItem
     let isSelected: Bool
@@ -15,13 +17,14 @@ struct WallpaperCardView: View {
         item.url.deletingPathExtension().lastPathComponent
     }
 
+    private var isCreateSceneVisible: Bool {
+        isHovering || isCreateSceneFocused
+    }
+
     var body: some View {
         ZStack(alignment: .topTrailing) {
             Button(action: applyWallpaper) {
                 ZStack(alignment: .bottomLeading) {
-                    Color.clear
-                        .aspectRatio(16 / 9, contentMode: .fit)
-
                     Group {
                         if let thumbnail {
                             Image(decorative: thumbnail, scale: 1)
@@ -39,6 +42,7 @@ struct WallpaperCardView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
 
                     if isSelected {
                         Label("当前壁纸", systemImage: "checkmark.circle.fill")
@@ -50,6 +54,8 @@ struct WallpaperCardView: View {
                             .padding(6)
                     }
                 }
+                .frame(maxWidth: .infinity)
+                .aspectRatio(16 / 9, contentMode: .fit)
                 .background(.quaternary)
                 .compositingGroup()
                 .clipShape(.rect(cornerRadius: 8))
@@ -74,14 +80,17 @@ struct WallpaperCardView: View {
                     .background(.thickMaterial, in: .rect(cornerRadius: 6))
                     .frame(width: 44, height: 44)
                     .contentShape(.rect)
+                    .opacity(isCreateSceneVisible ? 1 : 0)
             }
-                .buttonStyle(.plain)
-                .disabled(isApplying)
-                .help("将 \(item.displayName) 存为组合")
-                .accessibilityLabel("存为组合") // [VERIFY] 与现有可见动作名称一致
-                .accessibilityInputLabels(["存为组合", "将 \(accessibilityName) 存为组合"])
-                .accessibilityIdentifier("wallpaper.scene.create.\(item.displayName)")
+            .buttonStyle(.plain)
+            .disabled(isApplying)
+            .focused($isCreateSceneFocused)
+            .help("将 \(item.displayName) 存为组合")
+            .accessibilityLabel("存为组合") // [VERIFY] 与现有可见动作名称一致
+            .accessibilityInputLabels(["存为组合", "将 \(accessibilityName) 存为组合"])
+            .accessibilityIdentifier("wallpaper.scene.create.\(item.displayName)")
         }
+        .onHover { isHovering = $0 }
         .task(id: item.thumbnailCacheKey) {
             let image = await thumbnailService.thumbnail(for: item, maxPixelSize: 400)
             guard !Task.isCancelled else { return }

@@ -98,11 +98,13 @@ final class ShimuAppModel {
         #endif
 
         let resourceAccess = LiveSecurityScopedResourceAccess()
+        let wallpaperOrderStore = WallpaperOrderStore()
         let wallpaperLibrary = WallpaperLibraryService(
             bookmarkStore: WallpaperFolderBookmarkStore(),
             bookmarkClient: LiveWallpaperFolderBookmarkClient(),
             resourceAccess: resourceAccess,
-            enumerator: LiveWallpaperFileEnumerator()
+            enumerator: LiveWallpaperFileEnumerator(),
+            orderStore: wallpaperOrderStore
         )
         let baseWallpaperApplier = DesktopWallpaperService(client: LiveDesktopWallpaperClient())
         let wallpaperApplier = SpaceSynchronizedDesktopWallpaperService(
@@ -219,6 +221,40 @@ final class ShimuAppModel {
         let requestID = beginWallpaperLibraryRequest()
         let state = await wallpaperLibrary.selectFolder(at: url)
         finishWallpaperLibraryRequest(state, requestID: requestID)
+    }
+
+    func moveWallpaper(
+        id: WallpaperItem.ID,
+        relativeTo targetID: WallpaperItem.ID,
+        placement: WallpaperMovePlacement
+    ) {
+        guard !isGlobalSystemWriteInProgress,
+              let wallpaperLibrary,
+              case .loaded(let folderName, let items) = wallpaperLibraryState
+        else {
+            return
+        }
+
+        let sourceID = id.standardizedFileURL
+        let destinationID = targetID.standardizedFileURL
+        guard sourceID != destinationID,
+              let sourceIndex = items.firstIndex(where: { $0.id == sourceID })
+        else {
+            return
+        }
+
+        var reorderedItems = items
+        let movedItem = reorderedItems.remove(at: sourceIndex)
+        guard let targetIndex = reorderedItems.firstIndex(where: { $0.id == destinationID }) else {
+            return
+        }
+
+        let insertionIndex = placement == .before ? targetIndex : targetIndex + 1
+        reorderedItems.insert(movedItem, at: insertionIndex)
+        guard reorderedItems != items else { return }
+
+        wallpaperLibraryState = .loaded(folderName: folderName, items: reorderedItems)
+        wallpaperLibrary.persistOrder(reorderedItems)
     }
 
     private func beginWallpaperLibraryRequest() -> Int {

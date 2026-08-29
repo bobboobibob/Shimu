@@ -6,8 +6,10 @@ final class WallpaperLibraryService: WallpaperLibraryLoading {
     private let bookmarkClient: any WallpaperFolderBookmarking
     private let resourceAccess: any SecurityScopedResourceAccessing
     private let enumerator: any WallpaperFileEnumerating
+    private let orderStore: any WallpaperOrderStoring
 
     private var activeFolderURL: URL?
+    private var activeItemIDs: Set<WallpaperItem.ID> = []
     private var loadTask: Task<WallpaperLibraryState, Never>?
     private var requestID = 0
 
@@ -15,12 +17,14 @@ final class WallpaperLibraryService: WallpaperLibraryLoading {
         bookmarkStore: any WallpaperFolderBookmarkStoring,
         bookmarkClient: any WallpaperFolderBookmarking,
         resourceAccess: any SecurityScopedResourceAccessing,
-        enumerator: any WallpaperFileEnumerating
+        enumerator: any WallpaperFileEnumerating,
+        orderStore: any WallpaperOrderStoring
     ) {
         self.bookmarkStore = bookmarkStore
         self.bookmarkClient = bookmarkClient
         self.resourceAccess = resourceAccess
         self.enumerator = enumerator
+        self.orderStore = orderStore
     }
 
     func restoreFolder() async -> WallpaperLibraryState {
@@ -45,6 +49,22 @@ final class WallpaperLibraryService: WallpaperLibraryLoading {
         let state = await task.value
         finishRequest(currentRequestID)
         return state
+    }
+
+    func persistOrder(_ items: [WallpaperItem]) {
+        guard let activeFolderURL,
+              !items.isEmpty,
+              items.count == activeItemIDs.count,
+              Set(items.map(\.id)) == activeItemIDs,
+              items.allSatisfy({
+                  $0.url.deletingLastPathComponent().standardizedFileURL
+                      == activeFolderURL.standardizedFileURL
+              })
+        else {
+            return
+        }
+
+        orderStore.saveOrder(items.map(\.displayName), for: activeFolderURL)
     }
 
     isolated deinit {
@@ -116,9 +136,11 @@ final class WallpaperLibraryService: WallpaperLibraryLoading {
             try Task.checkCancellation()
             guard requestID == self.requestID else { return .loading }
             let folderName = folderURL.lastPathComponent
-            return items.isEmpty
+            activeItemIDs = Set(items.map(\.id))
+            let orderedItems = orderedItems(items, in: folderURL)
+            return orderedItems.isEmpty
                 ? .empty(folderName: folderName)
-                : .loaded(folderName: folderName, items: items)
+                : .loaded(folderName: folderName, items: orderedItems)
         } catch is CancellationError {
             return .loading
         } catch {
@@ -133,6 +155,39 @@ final class WallpaperLibraryService: WallpaperLibraryLoading {
         guard let activeFolderURL else { return }
         resourceAccess.stopAccessing(activeFolderURL)
         self.activeFolderURL = nil
+        activeItemIDs = []
+    }
+
+    private func orderedItems(
+        _ items: [WallpaperItem],
+        in folderURL: URL
+    ) -> [WallpaperItem] {
+        guard let savedOrder = orderStore.loadOrder(for: folderURL) else {
+            return items
+        }
+
+        let itemsByName = Dictionary(uniqueKeysWithValues: items.map { ($0.displayName, $0) })
+        var includedNames: Set<String> = []
+        var result: [WallpaperItem] = []
+        result.reserveCapacity(items.count)
+
+        for fileName in savedOrder {
+            guard includedNames.insert(fileName).inserted,
+                  let item = itemsByName[fileName]
+            else {
+                continue
+            }
+            result.append(item)
+        }
+
+        for item in items where includedNames.insert(item.displayName).inserted {
+            result.append(item)
+        }
+
+        let normalizedOrder = result.map(\.displayName)
+        if normalizedOrder != savedOrder {
+            orderStore.saveOrder(normalizedOrder, for: folderURL)
+        }
+        return result
     }
 }
-

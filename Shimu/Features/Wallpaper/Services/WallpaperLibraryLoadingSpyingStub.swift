@@ -8,6 +8,7 @@ final class WallpaperLibraryLoadingSpyingStub: WallpaperLibraryLoading {
     var selectHandler: (@MainActor (URL) async -> WallpaperLibraryState)?
     private(set) var restoreCallCount = 0
     private(set) var selectedURLs: [URL] = []
+    private(set) var persistedOrders: [[WallpaperItem]] = []
 
     func restoreFolder() async -> WallpaperLibraryState {
         restoreCallCount += 1
@@ -21,6 +22,9 @@ final class WallpaperLibraryLoadingSpyingStub: WallpaperLibraryLoading {
         }
         return selectResultToReturn
     }
+
+    func persistOrder(_ items: [WallpaperItem]) {
+        persistedOrders.append(items)
+    }
 }
 #endif
-

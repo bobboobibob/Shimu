@@ -12,6 +12,12 @@ struct WallpaperCardView: View {
     let isSelected: Bool
     let isApplying: Bool
     let thumbnailService: WallpaperThumbnailService
+    let position: Int
+    let itemCount: Int
+    let firstItemID: WallpaperItem.ID?
+    let previousItemID: WallpaperItem.ID?
+    let nextItemID: WallpaperItem.ID?
+    let lastItemID: WallpaperItem.ID?
 
     private var accessibilityName: String {
         item.url.deletingPathExtension().lastPathComponent
@@ -72,6 +78,26 @@ struct WallpaperCardView: View {
             .accessibilityValue(accessibilityValue)
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             .accessibilityIdentifier("wallpaper.card.\(item.displayName)")
+            .contextMenu {
+                Button("移到最前", systemImage: "arrow.up.to.line", action: moveToStart)
+                    .disabled(previousItemID == nil)
+                Button("向前移动", systemImage: "arrow.up", action: moveBackward)
+                    .disabled(previousItemID == nil)
+                Button("向后移动", systemImage: "arrow.down", action: moveForward)
+                    .disabled(nextItemID == nil)
+                Button("移到最后", systemImage: "arrow.down.to.line", action: moveToEnd)
+                    .disabled(nextItemID == nil)
+            }
+            .accessibilityActions {
+                Button("移到最前", action: moveToStart)
+                    .disabled(previousItemID == nil)
+                Button("向前移动", action: moveBackward)
+                    .disabled(previousItemID == nil)
+                Button("向后移动", action: moveForward)
+                    .disabled(nextItemID == nil)
+                Button("移到最后", action: moveToEnd)
+                    .disabled(nextItemID == nil)
+            }
 
             Button(action: createScene) {
                 Label("存为组合", systemImage: "plus.rectangle.on.rectangle")
@@ -99,13 +125,14 @@ struct WallpaperCardView: View {
     }
 
     private var accessibilityValue: String {
+        var components: [String] = []
         if isSelected {
-            "当前壁纸"
+            components.append("当前壁纸")
         } else if hasThumbnailFailure {
-            "预览不可用"
-        } else {
-            ""
+            components.append("预览不可用")
         }
+        components.append("第 \(position + 1) 张，共 \(itemCount) 张")
+        return components.joined(separator: "，")
     }
 
     private func applyWallpaper() {
@@ -116,5 +143,25 @@ struct WallpaperCardView: View {
 
     private func createScene() {
         appModel.beginCreatingDesktopScene(from: item)
+    }
+
+    private func moveToStart() {
+        guard let firstItemID else { return }
+        appModel.moveWallpaper(id: item.id, relativeTo: firstItemID, placement: .before)
+    }
+
+    private func moveBackward() {
+        guard let previousItemID else { return }
+        appModel.moveWallpaper(id: item.id, relativeTo: previousItemID, placement: .before)
+    }
+
+    private func moveForward() {
+        guard let nextItemID else { return }
+        appModel.moveWallpaper(id: item.id, relativeTo: nextItemID, placement: .after)
+    }
+
+    private func moveToEnd() {
+        guard let lastItemID else { return }
+        appModel.moveWallpaper(id: item.id, relativeTo: lastItemID, placement: .after)
     }
 }

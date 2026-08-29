@@ -232,6 +232,188 @@ struct ShimuAppModelTests {
         #expect(model.wallpaperLibraryState == .loaded(folderName: "Second", items: [secondItem]))
     }
 
+    @Test("将末项移动到首项之前并保存完整顺序")
+    func movesLastWallpaperBeforeFirst() async {
+        // Given
+        let folderURL = URL(fileURLWithPath: "/tmp/Wallpapers", isDirectory: true)
+        let firstItem = WallpaperItem.fixture(url: folderURL.appending(path: "one.jpg"))
+        let secondItem = WallpaperItem.fixture(url: folderURL.appending(path: "two.jpg"))
+        let thirdItem = WallpaperItem.fixture(url: folderURL.appending(path: "three.jpg"))
+        let library = WallpaperLibraryLoadingSpyingStub()
+        library.restoreResultToReturn = .loaded(
+            folderName: "Wallpapers",
+            items: [firstItem, secondItem, thirdItem]
+        )
+        let model = ShimuAppModel(
+            wallpaperApplier: DesktopWallpaperApplyingSpyingStub(),
+            resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
+            wallpaperLibrary: library
+        )
+        await model.restoreWallpaperLibraryIfNeeded()
+
+        // When
+        model.moveWallpaper(id: thirdItem.id, relativeTo: firstItem.id, placement: .before)
+
+        // Then
+        let expectedItems = [thirdItem, firstItem, secondItem]
+        #expect(model.wallpaperLibraryState == .loaded(
+            folderName: "Wallpapers",
+            items: expectedItems
+        ))
+        #expect(library.persistedOrders == [expectedItems])
+        #expect(expectedItems.map(\.id) == [thirdItem.id, firstItem.id, secondItem.id])
+    }
+
+    @Test("将首项移动到末项之后并保持当前壁纸")
+    func movesFirstWallpaperAfterLastWithoutApplying() async {
+        // Given
+        let folderURL = URL(fileURLWithPath: "/tmp/Wallpapers", isDirectory: true)
+        let firstItem = WallpaperItem.fixture(url: folderURL.appending(path: "one.jpg"))
+        let secondItem = WallpaperItem.fixture(url: folderURL.appending(path: "two.jpg"))
+        let thirdItem = WallpaperItem.fixture(url: folderURL.appending(path: "three.jpg"))
+        let library = WallpaperLibraryLoadingSpyingStub()
+        library.restoreResultToReturn = .loaded(
+            folderName: "Wallpapers",
+            items: [firstItem, secondItem, thirdItem]
+        )
+        let applier = DesktopWallpaperApplyingSpyingStub()
+        let model = ShimuAppModel(
+            wallpaperApplier: applier,
+            resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
+            wallpaperLibrary: library,
+            selectedWallpaperURL: firstItem.url
+        )
+        await model.restoreWallpaperLibraryIfNeeded()
+
+        // When
+        model.moveWallpaper(id: firstItem.id, relativeTo: thirdItem.id, placement: .after)
+
+        // Then
+        let expectedItems = [secondItem, thirdItem, firstItem]
+        #expect(model.wallpaperLibraryState == .loaded(
+            folderName: "Wallpapers",
+            items: expectedItems
+        ))
+        #expect(model.selectedWallpaperURL == firstItem.url)
+        #expect(applier.applyCalls.isEmpty)
+        #expect(library.persistedOrders == [expectedItems])
+    }
+
+    @Test("相邻壁纸可以前移再后移")
+    func movesAdjacentWallpapersInBothDirections() async {
+        // Given
+        let folderURL = URL(fileURLWithPath: "/tmp/Wallpapers", isDirectory: true)
+        let firstItem = WallpaperItem.fixture(url: folderURL.appending(path: "one.jpg"))
+        let secondItem = WallpaperItem.fixture(url: folderURL.appending(path: "two.jpg"))
+        let thirdItem = WallpaperItem.fixture(url: folderURL.appending(path: "three.jpg"))
+        let library = WallpaperLibraryLoadingSpyingStub()
+        library.restoreResultToReturn = .loaded(
+            folderName: "Wallpapers",
+            items: [firstItem, secondItem, thirdItem]
+        )
+        let model = ShimuAppModel(
+            wallpaperApplier: DesktopWallpaperApplyingSpyingStub(),
+            resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
+            wallpaperLibrary: library
+        )
+        await model.restoreWallpaperLibraryIfNeeded()
+
+        // When
+        model.moveWallpaper(id: secondItem.id, relativeTo: firstItem.id, placement: .before)
+        model.moveWallpaper(id: secondItem.id, relativeTo: firstItem.id, placement: .after)
+
+        // Then
+        #expect(model.wallpaperLibraryState == .loaded(
+            folderName: "Wallpapers",
+            items: [firstItem, secondItem, thirdItem]
+        ))
+        #expect(library.persistedOrders == [
+            [secondItem, firstItem, thirdItem],
+            [firstItem, secondItem, thirdItem],
+        ])
+    }
+
+    @Test("无效来源目标和非加载状态不会改变顺序")
+    func ignoresInvalidWallpaperMoves() async {
+        // Given
+        let folderURL = URL(fileURLWithPath: "/tmp/Wallpapers", isDirectory: true)
+        let firstItem = WallpaperItem.fixture(url: folderURL.appending(path: "one.jpg"))
+        let secondItem = WallpaperItem.fixture(url: folderURL.appending(path: "two.jpg"))
+        let missingID = folderURL.appending(path: "missing.jpg")
+        let library = WallpaperLibraryLoadingSpyingStub()
+        library.restoreResultToReturn = .loaded(
+            folderName: "Wallpapers",
+            items: [firstItem, secondItem]
+        )
+        let model = ShimuAppModel(
+            wallpaperApplier: DesktopWallpaperApplyingSpyingStub(),
+            resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
+            wallpaperLibrary: library
+        )
+        await model.restoreWallpaperLibraryIfNeeded()
+        let unloadedModel = ShimuAppModel(
+            wallpaperApplier: DesktopWallpaperApplyingSpyingStub(),
+            resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
+            wallpaperLibrary: WallpaperLibraryLoadingSpyingStub()
+        )
+
+        // When
+        model.moveWallpaper(id: firstItem.id, relativeTo: firstItem.id, placement: .after)
+        model.moveWallpaper(id: missingID, relativeTo: firstItem.id, placement: .before)
+        model.moveWallpaper(id: firstItem.id, relativeTo: missingID, placement: .after)
+        unloadedModel.moveWallpaper(id: firstItem.id, relativeTo: secondItem.id, placement: .before)
+
+        // Then
+        #expect(model.wallpaperLibraryState == .loaded(
+            folderName: "Wallpapers",
+            items: [firstItem, secondItem]
+        ))
+        #expect(library.persistedOrders.isEmpty)
+        #expect(unloadedModel.wallpaperLibraryState == .noFolder)
+    }
+
+    @Test("系统写操作进行中拒绝重排壁纸")
+    func rejectsWallpaperMoveDuringSystemWrite() async {
+        // Given
+        let folderURL = URL(fileURLWithPath: "/tmp/Wallpapers", isDirectory: true)
+        let firstItem = WallpaperItem.fixture(url: folderURL.appending(path: "one.jpg"))
+        let secondItem = WallpaperItem.fixture(url: folderURL.appending(path: "two.jpg"))
+        let library = WallpaperLibraryLoadingSpyingStub()
+        library.restoreResultToReturn = .loaded(
+            folderName: "Wallpapers",
+            items: [firstItem, secondItem]
+        )
+        let gate = AsyncGate()
+        let applier = DesktopWallpaperApplyingSpyingStub()
+        applier.applyHandler = { _ in
+            await gate.wait()
+            return .success
+        }
+        let model = ShimuAppModel(
+            wallpaperApplier: applier,
+            resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
+            wallpaperLibrary: library
+        )
+        await model.restoreWallpaperLibraryIfNeeded()
+        let applyTask = Task { @MainActor in
+            await model.applyWallpaper(at: folderURL.appending(path: "active.jpg"))
+        }
+        await gate.waitUntilOccupied()
+
+        // When
+        model.moveWallpaper(id: secondItem.id, relativeTo: firstItem.id, placement: .before)
+
+        // Then
+        #expect(model.wallpaperLibraryState == .loaded(
+            folderName: "Wallpapers",
+            items: [firstItem, secondItem]
+        ))
+        #expect(library.persistedOrders.isEmpty)
+
+        await gate.open()
+        await applyTask.value
+    }
+
     @Test("首次切换先显示权限说明且不执行脚本")
     func explainsAutomationBeforeFirstChange() async {
         // Given

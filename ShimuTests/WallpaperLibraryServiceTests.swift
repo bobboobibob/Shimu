@@ -46,7 +46,8 @@ struct WallpaperLibraryServiceTests {
             bookmarkStore: bookmarkStore,
             bookmarkClient: bookmarkClient,
             resourceAccess: resourceAccess,
-            enumerator: enumerator
+            enumerator: enumerator,
+            orderStore: WallpaperOrderStoringSpyingStub()
         )
 
         // When
@@ -77,7 +78,8 @@ struct WallpaperLibraryServiceTests {
             bookmarkStore: bookmarkStore,
             bookmarkClient: bookmarkClient,
             resourceAccess: resourceAccess,
-            enumerator: enumerator
+            enumerator: enumerator,
+            orderStore: WallpaperOrderStoringSpyingStub()
         )
 
         // When
@@ -102,7 +104,8 @@ struct WallpaperLibraryServiceTests {
             bookmarkStore: bookmarkStore,
             bookmarkClient: bookmarkClient,
             resourceAccess: resourceAccess,
-            enumerator: enumerator
+            enumerator: enumerator,
+            orderStore: WallpaperOrderStoringSpyingStub()
         )
 
         // When
@@ -128,7 +131,8 @@ struct WallpaperLibraryServiceTests {
             bookmarkStore: bookmarkStore,
             bookmarkClient: bookmarkClient,
             resourceAccess: resourceAccess,
-            enumerator: enumerator
+            enumerator: enumerator,
+            orderStore: WallpaperOrderStoringSpyingStub()
         )
 
         // When
@@ -153,7 +157,8 @@ struct WallpaperLibraryServiceTests {
             bookmarkStore: bookmarkStore,
             bookmarkClient: bookmarkClient,
             resourceAccess: resourceAccess,
-            enumerator: enumerator
+            enumerator: enumerator,
+            orderStore: WallpaperOrderStoringSpyingStub()
         )
 
         // When
@@ -189,7 +194,8 @@ struct WallpaperLibraryServiceTests {
             bookmarkStore: bookmarkStore,
             bookmarkClient: bookmarkClient,
             resourceAccess: resourceAccess,
-            enumerator: enumerator
+            enumerator: enumerator,
+            orderStore: WallpaperOrderStoringSpyingStub()
         )
 
         // When
@@ -207,6 +213,207 @@ struct WallpaperLibraryServiceTests {
         #expect(await enumerator.cancellationCount == 1)
     }
 
+    @Test("没有自定义顺序时保留枚举器顺序且不写入")
+    func preservesEnumeratorOrderWithoutSavedOrder() async {
+        // Given
+        let folderURL = URL(fileURLWithPath: "/tmp/Wallpapers", isDirectory: true)
+        let firstItem = WallpaperItem.fixture(url: folderURL.appending(path: "one.jpg"))
+        let secondItem = WallpaperItem.fixture(url: folderURL.appending(path: "two.jpg"))
+        let enumerator = WallpaperFileEnumeratingSpyingStub()
+        await enumerator.setItemsToReturn([firstItem, secondItem])
+        let orderStore = WallpaperOrderStoringSpyingStub()
+        let service = WallpaperLibraryService(
+            bookmarkStore: WallpaperFolderBookmarkStoringSpyingStub(),
+            bookmarkClient: WallpaperFolderBookmarkingSpyingStub(),
+            resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
+            enumerator: enumerator,
+            orderStore: orderStore
+        )
+
+        // When
+        let state = await service.selectFolder(at: folderURL)
+
+        // Then
+        #expect(state == .loaded(folderName: "Wallpapers", items: [firstItem, secondItem]))
+        #expect(orderStore.saveCalls.isEmpty)
+    }
+
+    @Test("恢复和选择文件夹时都应用已保存顺序")
+    func appliesSavedOrderWhenRestoringAndSelecting() async {
+        // Given
+        let folderURL = URL(fileURLWithPath: "/tmp/Wallpapers", isDirectory: true)
+        let firstItem = WallpaperItem.fixture(url: folderURL.appending(path: "one.jpg"))
+        let secondItem = WallpaperItem.fixture(url: folderURL.appending(path: "two.jpg"))
+        let orderStore = WallpaperOrderStoringSpyingStub()
+        orderStore.ordersByFolderPath[folderURL.standardizedFileURL.path] = ["two.jpg", "one.jpg"]
+
+        let restoreBookmarkStore = WallpaperFolderBookmarkStoringSpyingStub()
+        restoreBookmarkStore.dataToLoad = Data([1])
+        let restoreBookmarkClient = WallpaperFolderBookmarkingSpyingStub()
+        restoreBookmarkClient.resolvedBookmarkToReturn = .init(url: folderURL, isStale: false)
+        let restoreEnumerator = WallpaperFileEnumeratingSpyingStub()
+        await restoreEnumerator.setItemsToReturn([firstItem, secondItem])
+        let restoreService = WallpaperLibraryService(
+            bookmarkStore: restoreBookmarkStore,
+            bookmarkClient: restoreBookmarkClient,
+            resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
+            enumerator: restoreEnumerator,
+            orderStore: orderStore
+        )
+
+        let selectEnumerator = WallpaperFileEnumeratingSpyingStub()
+        await selectEnumerator.setItemsToReturn([firstItem, secondItem])
+        let selectService = WallpaperLibraryService(
+            bookmarkStore: WallpaperFolderBookmarkStoringSpyingStub(),
+            bookmarkClient: WallpaperFolderBookmarkingSpyingStub(),
+            resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
+            enumerator: selectEnumerator,
+            orderStore: orderStore
+        )
+
+        // When
+        let restoredState = await restoreService.restoreFolder()
+        let selectedState = await selectService.selectFolder(at: folderURL)
+
+        // Then
+        let expectedState = WallpaperLibraryState.loaded(
+            folderName: "Wallpapers",
+            items: [secondItem, firstItem]
+        )
+        #expect(restoredState == expectedState)
+        #expect(selectedState == expectedState)
+    }
+
+    @Test("新图片按枚举器顺序追加到自定义顺序末尾")
+    func appendsNewItemsInEnumeratorOrder() async {
+        // Given
+        let folderURL = URL(fileURLWithPath: "/tmp/Wallpapers", isDirectory: true)
+        let firstItem = WallpaperItem.fixture(url: folderURL.appending(path: "one.jpg"))
+        let secondItem = WallpaperItem.fixture(url: folderURL.appending(path: "two.jpg"))
+        let thirdItem = WallpaperItem.fixture(url: folderURL.appending(path: "three.jpg"))
+        let enumerator = WallpaperFileEnumeratingSpyingStub()
+        await enumerator.setItemsToReturn([firstItem, secondItem, thirdItem])
+        let orderStore = WallpaperOrderStoringSpyingStub()
+        orderStore.ordersByFolderPath[folderURL.standardizedFileURL.path] = ["two.jpg"]
+        let service = WallpaperLibraryService(
+            bookmarkStore: WallpaperFolderBookmarkStoringSpyingStub(),
+            bookmarkClient: WallpaperFolderBookmarkingSpyingStub(),
+            resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
+            enumerator: enumerator,
+            orderStore: orderStore
+        )
+
+        // When
+        let state = await service.selectFolder(at: folderURL)
+
+        // Then
+        #expect(state == .loaded(
+            folderName: "Wallpapers",
+            items: [secondItem, firstItem, thirdItem]
+        ))
+        #expect(orderStore.saveCalls.last?.fileNames == ["two.jpg", "one.jpg", "three.jpg"])
+    }
+
+    @Test("失效和重复顺序键会被清理并回写")
+    func cleansInvalidSavedOrder() async {
+        // Given
+        let folderURL = URL(fileURLWithPath: "/tmp/Wallpapers", isDirectory: true)
+        let firstItem = WallpaperItem.fixture(url: folderURL.appending(path: "one.jpg"))
+        let secondItem = WallpaperItem.fixture(url: folderURL.appending(path: "two.jpg"))
+        let enumerator = WallpaperFileEnumeratingSpyingStub()
+        await enumerator.setItemsToReturn([firstItem, secondItem])
+        let orderStore = WallpaperOrderStoringSpyingStub()
+        orderStore.ordersByFolderPath[folderURL.standardizedFileURL.path] = [
+            "missing.jpg", "two.jpg", "two.jpg", "one.jpg",
+        ]
+        let service = WallpaperLibraryService(
+            bookmarkStore: WallpaperFolderBookmarkStoringSpyingStub(),
+            bookmarkClient: WallpaperFolderBookmarkingSpyingStub(),
+            resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
+            enumerator: enumerator,
+            orderStore: orderStore
+        )
+
+        // When
+        let state = await service.selectFolder(at: folderURL)
+
+        // Then
+        #expect(state == .loaded(folderName: "Wallpapers", items: [secondItem, firstItem]))
+        #expect(orderStore.saveCalls.last?.fileNames == ["two.jpg", "one.jpg"])
+    }
+
+    @Test("不同文件夹读取各自的自定义顺序")
+    func isolatesSavedOrderByFolder() async {
+        // Given
+        let firstFolderURL = URL(fileURLWithPath: "/tmp/First", isDirectory: true)
+        let secondFolderURL = URL(fileURLWithPath: "/tmp/Second", isDirectory: true)
+        let firstA = WallpaperItem.fixture(url: firstFolderURL.appending(path: "a.jpg"))
+        let firstB = WallpaperItem.fixture(url: firstFolderURL.appending(path: "b.jpg"))
+        let secondA = WallpaperItem.fixture(url: secondFolderURL.appending(path: "a.jpg"))
+        let secondB = WallpaperItem.fixture(url: secondFolderURL.appending(path: "b.jpg"))
+        let enumerator = WallpaperFileEnumeratingSpyingStub()
+        await enumerator.setHandler { folderURL in
+            folderURL == firstFolderURL ? [firstA, firstB] : [secondA, secondB]
+        }
+        let orderStore = WallpaperOrderStoringSpyingStub()
+        orderStore.ordersByFolderPath[firstFolderURL.standardizedFileURL.path] = ["b.jpg", "a.jpg"]
+        orderStore.ordersByFolderPath[secondFolderURL.standardizedFileURL.path] = ["a.jpg", "b.jpg"]
+        let service = WallpaperLibraryService(
+            bookmarkStore: WallpaperFolderBookmarkStoringSpyingStub(),
+            bookmarkClient: WallpaperFolderBookmarkingSpyingStub(),
+            resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
+            enumerator: enumerator,
+            orderStore: orderStore
+        )
+
+        // When
+        let firstState = await service.selectFolder(at: firstFolderURL)
+        let secondState = await service.selectFolder(at: secondFolderURL)
+
+        // Then
+        #expect(firstState == .loaded(folderName: "First", items: [firstB, firstA]))
+        #expect(secondState == .loaded(folderName: "Second", items: [secondA, secondB]))
+    }
+
+    @Test("只保存活动文件夹的完整顺序")
+    func persistsOnlyCompleteOrderForActiveFolder() async {
+        // Given
+        let folderURL = URL(fileURLWithPath: "/tmp/Wallpapers", isDirectory: true)
+        let otherFolderURL = URL(fileURLWithPath: "/tmp/Other", isDirectory: true)
+        let firstItem = WallpaperItem.fixture(url: folderURL.appending(path: "one.jpg"))
+        let secondItem = WallpaperItem.fixture(url: folderURL.appending(path: "two.jpg"))
+        let foreignItem = WallpaperItem.fixture(url: otherFolderURL.appending(path: "foreign.jpg"))
+        let enumerator = WallpaperFileEnumeratingSpyingStub()
+        await enumerator.setItemsToReturn([firstItem, secondItem])
+        let orderStore = WallpaperOrderStoringSpyingStub()
+        let service = WallpaperLibraryService(
+            bookmarkStore: WallpaperFolderBookmarkStoringSpyingStub(),
+            bookmarkClient: WallpaperFolderBookmarkingSpyingStub(),
+            resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
+            enumerator: enumerator,
+            orderStore: orderStore
+        )
+        let inactiveService = WallpaperLibraryService(
+            bookmarkStore: WallpaperFolderBookmarkStoringSpyingStub(),
+            bookmarkClient: WallpaperFolderBookmarkingSpyingStub(),
+            resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
+            enumerator: WallpaperFileEnumeratingSpyingStub(),
+            orderStore: orderStore
+        )
+        _ = await service.selectFolder(at: folderURL)
+
+        // When
+        service.persistOrder([secondItem, firstItem])
+        service.persistOrder([firstItem])
+        service.persistOrder([firstItem, foreignItem])
+        inactiveService.persistOrder([firstItem, secondItem])
+
+        // Then
+        #expect(orderStore.saveCalls == [
+            .init(fileNames: ["two.jpg", "one.jpg"], folderURL: folderURL),
+        ])
+    }
+
     private func makeTemporaryDirectory(named name: String) throws -> URL {
         let url = FileManager.default.temporaryDirectory
             .appending(path: "Shimu-\(name)-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -214,4 +421,3 @@ struct WallpaperLibraryServiceTests {
         return url
     }
 }
-

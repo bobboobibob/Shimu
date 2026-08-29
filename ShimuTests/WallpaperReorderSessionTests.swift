@@ -205,12 +205,64 @@ struct WallpaperReorderSessionTests {
         let missingItems = session.orderedItems(from: Array(items.dropLast()))
         let replacedItems = session.orderedItems(from: [items[0], items[1], replacement])
         let reorderedInput = session.orderedItems(from: [items[1], items[0], items[2]])
+        let addedItems = session.orderedItems(from: items + [replacement])
 
         // Then
         #expect(orderedItems?.map(\.id) == session.previewItemIDs)
         #expect(missingItems == nil)
         #expect(replacedItems == nil)
         #expect(reorderedInput == nil)
+        #expect(addedItems == nil)
+    }
+
+    @Test("多次预览只保留最终提交目的地")
+    func keepsOnlyFinalDestination() throws {
+        // Given
+        let items = makeItems(names: ["one.jpg", "two.jpg", "three.jpg", "four.jpg"])
+        var session = try #require(WallpaperReorderSession(
+            sourceID: items[0].id,
+            itemIDs: items.map(\.id)
+        ))
+
+        // When
+        session.preview(relativeTo: items[1].id, placement: .after)
+        session.preview(relativeTo: items[3].id, placement: .before)
+        session.preview(relativeTo: items[2].id, placement: .after)
+
+        // Then
+        #expect(session.destination?.targetID == items[2].id)
+        #expect(session.destination?.placement == .after)
+        #expect(session.previewItemIDs == [items[1].id, items[2].id, items[0].id, items[3].id])
+    }
+
+    @Test("放置判定覆盖上下半区和无高度目标")
+    func resolvesDropPlacement() {
+        // Given
+        let targetHeight: CGFloat = 100
+
+        // When
+        let upperPlacement = WallpaperReorderDropDelegate.placement(
+            at: CGPoint(x: 0, y: 49),
+            targetHeight: targetHeight
+        )
+        let midpointPlacement = WallpaperReorderDropDelegate.placement(
+            at: CGPoint(x: 0, y: 50),
+            targetHeight: targetHeight
+        )
+        let lowerPlacement = WallpaperReorderDropDelegate.placement(
+            at: CGPoint(x: 0, y: 51),
+            targetHeight: targetHeight
+        )
+        let missingPlacement = WallpaperReorderDropDelegate.placement(
+            at: .zero,
+            targetHeight: 0
+        )
+
+        // Then
+        #expect(upperPlacement == .before)
+        #expect(midpointPlacement == .after)
+        #expect(lowerPlacement == .after)
+        #expect(missingPlacement == nil)
     }
 
     private func makeItems(names: [String]) -> [WallpaperItem] {

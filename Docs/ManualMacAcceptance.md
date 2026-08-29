@@ -64,7 +64,9 @@ rtk plutil -p /tmp/ShimuRuntimeSigned/Build/Products/Debug/Shimu.app/Contents/In
 - 鼠标停留在普通壁纸区域时不显示文件名气泡。
 - 鼠标悬停对应壁纸时只显示无矩形底的“存为组合”图标，位置靠近卡片右上角；键盘聚焦时同样显示并可操作，其他壁纸不显示该入口。
 - 鼠标停留在“存为组合”图标时，帮助文字只显示“存为组合”，不包含图片文件名。
-- 按住任意壁纸左键并移动时显示原生拖动预览；放到目标上半区插入目标之前，放到下半区插入目标之后。
+- 按住任意壁纸左键并移动时显示原生拖动预览；被拖卡片在网格中保留 16:9 透明空位，其他卡片随预计插入位置实时让位。
+- 放到目标上半区插入目标之前，放到下半区插入目标之后；在透明空位或卡片间隙放开时提交最后显示的位置。
+- 拖动中按 Escape、把指针移出整个网格或切换文件夹时，预览顺序恢复，不留透明卡片或高亮。
 - 能将末尾壁纸移动到第一位，也能将第一张移动到最后一位；普通单击仍只切换壁纸，拖动不会先触发壁纸切换或遮挡“存为组合”。
 - 右键菜单可以执行移到最前、向前移动、向后移动和移到最后；首尾不可执行项正确禁用。
 - 调整顺序后切换页签或重启 App，顺序仍保持；新图片追加到末尾，删除或改名图片不会打乱其他项，不同文件夹的顺序互不覆盖。
@@ -117,6 +119,7 @@ rtk plutil -p /tmp/ShimuRuntimeSigned/Build/Products/Debug/Shimu.app/Contents/In
 - Full Keyboard Access 使用 Tab／Shift-Tab 遍历，Space／Return 激活，Escape 关闭 Sheet／Dialog。
 - 最大文字尺寸下所有操作仍可通过滚动访问，没有重叠或无出口裁切。
 - Dark + Increase Contrast、Reduce Motion、Reduce Transparency、Grayscale 下不丢状态语义。
+- Reduce Motion 开启时拖拽排序仍可用，但网格卡片不播放位移动画。
 
 ## 稳定性与资源
 

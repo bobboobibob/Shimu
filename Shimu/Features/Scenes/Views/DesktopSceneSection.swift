@@ -24,7 +24,7 @@ struct DesktopSceneSection: View {
             if appModel.desktopScenes.isEmpty {
                 Text("在壁纸卡片中选择“存为组合”，即可一键切换壁纸和系统外观。")
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary)
             } else {
                 ScrollView(.horizontal) {
                     LazyHStack(alignment: .top, spacing: 10) {
@@ -39,13 +39,13 @@ struct DesktopSceneSection: View {
             if let status = appModel.desktopSceneStatus {
                 Label(status.message, systemImage: statusSystemImage(status))
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary)
             }
 
             if let error = appModel.desktopSceneStoreError {
                 Label(error.message, systemImage: "exclamationmark.triangle")
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary)
             }
         }
         .task {

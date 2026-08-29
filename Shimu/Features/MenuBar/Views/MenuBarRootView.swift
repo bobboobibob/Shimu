@@ -15,7 +15,7 @@ struct MenuBarRootView: View {
 
                 Text("从自己的图库快速切换桌面壁纸")
                     .font(.body)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(20)

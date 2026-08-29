@@ -4,8 +4,6 @@ struct SystemAppearanceControl: View {
     @Environment(ShimuAppModel.self) private var appModel
 
     var body: some View {
-        @Bindable var appModel = appModel
-
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Label("系统外观", systemImage: "circle.lefthalf.filled")
@@ -29,7 +27,35 @@ struct SystemAppearanceControl: View {
             if appModel.systemAppearanceMode == nil, appModel.appearanceError == nil {
                 Text("首次选择时会请求系统自动化权限。")
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary)
+            }
+
+            if appModel.isShowingAppearancePermissionExplanation {
+                GroupBox("允许时幕切换系统外观？") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("继续后，macOS 会询问是否允许时幕控制 System Events。允许后，时幕才能切换整台 Mac 的浅色或深色模式。")
+                            .font(.callout)
+                            .foregroundStyle(.primary)
+
+                        HStack(spacing: 8) {
+                            Spacer(minLength: 0)
+                            Button(
+                                "取消",
+                                role: .cancel,
+                                action: appModel.cancelAppearanceAutomationExplanation
+                            )
+                            .frame(minWidth: 80, minHeight: 44)
+                            .accessibilityIdentifier("appearance.permission.cancel")
+
+                            Button("继续", action: confirmExplanation)
+                                .buttonStyle(.borderedProminent)
+                                .frame(minWidth: 80, minHeight: 44)
+                                .accessibilityIdentifier("appearance.permission.continue")
+                        }
+                    }
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("appearance.permission.explanation")
             }
 
             if let error = appModel.appearanceError {
@@ -39,21 +65,12 @@ struct SystemAppearanceControl: View {
                         .bold()
                     Text(error.message)
                         .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.primary)
                     Button("重试", systemImage: "arrow.clockwise", action: retry)
                         .frame(minHeight: 44)
                         .accessibilityIdentifier("appearance.retry")
                 }
             }
-        }
-        .alert(
-            "允许时幕切换系统外观？",
-            isPresented: $appModel.isShowingAppearancePermissionExplanation
-        ) {
-            Button("取消", role: .cancel, action: appModel.cancelAppearanceAutomationExplanation)
-            Button("继续", action: confirmExplanation)
-        } message: {
-            Text("时幕需要控制 System Events，才能把桌面切换为浅色或深色模式。系统将在下一步询问是否允许。")
         }
         .task {
             await appModel.refreshSystemAppearance()

@@ -17,6 +17,19 @@ nonisolated final class ShimuAccessibilityUITests: XCTestCase {
         try audit(app)
     }
 
+    @MainActor func testAppearancePermissionExplanationAccessibility() throws {
+        let app = launch(scenario: "appearanceExplanation")
+        let darkButton = app.buttons["appearance.dark"]
+        XCTAssertTrue(darkButton.waitForExistence(timeout: 5))
+        darkButton.click()
+        XCTAssertTrue(
+            element("appearance.permission.explanation", in: app).waitForExistence(timeout: 5)
+        )
+        XCTAssertTrue(app.buttons["appearance.permission.cancel"].exists)
+        XCTAssertTrue(app.buttons["appearance.permission.continue"].exists)
+        try audit(app)
+    }
+
     @MainActor func testPermissionDeniedAccessibility() throws {
         let app = launch(scenario: "permissionDenied")
         XCTAssertTrue(app.buttons["appearance.retry"].waitForExistence(timeout: 5))

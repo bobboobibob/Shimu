@@ -39,7 +39,7 @@ struct DesktopSceneCardView: View {
 
                     Label(scene.appearance.title, systemImage: scene.appearance.systemImage)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.primary)
                 }
                 .frame(width: 132, alignment: .leading)
             }

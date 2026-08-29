@@ -9,7 +9,7 @@ struct DesktopSceneUnavailableView: View {
             Text("图片不可用")
                 .font(.callout)
         }
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.primary)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

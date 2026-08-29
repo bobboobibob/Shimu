@@ -18,7 +18,7 @@ struct WallpaperLibraryEmptyView: View {
 
             Text(message)
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.primary)
                 .multilineTextAlignment(.center)
 
             Button("选择壁纸文件夹", systemImage: "folder.badge.plus") {

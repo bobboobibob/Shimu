@@ -17,7 +17,10 @@ struct DesktopSceneEditorView: View {
                     .focused($isNameFocused)
                     .accessibilityIdentifier("scene.editor.name")
 
-                LabeledContent("名称长度", value: "\(draft.normalizedName.count)/40")
+                LabeledContent("名称长度") {
+                    Text("\(draft.normalizedName.count)/40")
+                        .foregroundStyle(.primary)
+                }
 
                 if !draft.isValid {
                     Text("名称去除首尾空白后需要 1 到 40 个字符。")
@@ -33,12 +36,15 @@ struct DesktopSceneEditorView: View {
                 }
                 .pickerStyle(.segmented)
 
-                LabeledContent("壁纸", value: draft.wallpaperDisplayName)
+                LabeledContent("壁纸") {
+                    Text(draft.wallpaperDisplayName)
+                        .foregroundStyle(.primary)
+                }
 
                 if let error = appModel.desktopSceneStoreError {
                     Text(error.message)
                         .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.primary)
                 }
             }
             .formStyle(.grouped)

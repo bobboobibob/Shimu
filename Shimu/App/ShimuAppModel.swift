@@ -513,7 +513,7 @@ final class ShimuAppModel {
         let appearance = SystemAppearanceServicingSpyingStub()
         appearance.currentModeToReturn = .light
         let explanationStore = AppearanceAutomationExplanationStoringSpyingStub()
-        explanationStore.hasExplained = true
+        explanationStore.hasExplained = scenario != "appearanceExplanation"
         let sceneStore = DesktopSceneStoringSpyingStub(scenes: [scene])
         let sceneApplier = DesktopSceneApplyingSpyingStub()
         let previewLoader = DesktopScenePreviewLoadingSpyingStub()
@@ -545,6 +545,9 @@ final class ShimuAppModel {
         case "onboarding":
             model.wallpaperLibraryState = .noFolder
             model.desktopScenes = []
+        case "appearanceExplanation":
+            model.wallpaperLibraryState = .loaded(folderName: "测试壁纸", items: [item])
+            model.desktopScenes = [scene]
         case "permissionDenied":
             model.wallpaperLibraryState = .loaded(folderName: "测试壁纸", items: [item])
             model.desktopScenes = [scene]

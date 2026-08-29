@@ -48,7 +48,7 @@ struct WallpaperCardView: View {
                     if isSelected {
                         Label("当前壁纸", systemImage: "checkmark.circle.fill")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.primary)
                     }
                 }
                 .padding(8)

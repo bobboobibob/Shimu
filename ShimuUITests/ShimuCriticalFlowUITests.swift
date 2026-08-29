@@ -5,6 +5,38 @@ nonisolated final class ShimuCriticalFlowUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    @MainActor func testAppearancePermissionExplanationFlow() {
+        let app = XCUIApplication()
+        app.launchEnvironment["SHIMU_UI_TEST_SCENARIO"] = "appearanceExplanation"
+        app.launch()
+        XCTAssertTrue(app.descendants(matching: .any)["shimu.root"].waitForExistence(timeout: 5))
+
+        let darkButton = app.buttons["appearance.dark"]
+        XCTAssertTrue(darkButton.waitForExistence(timeout: 5))
+        darkButton.click()
+
+        let explanation = app.descendants(matching: .any)["appearance.permission.explanation"]
+        XCTAssertTrue(explanation.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["appearance.permission.cancel"].exists)
+        XCTAssertTrue(app.buttons["appearance.permission.continue"].exists)
+        XCTAssertFalse(darkButton.isSelected)
+
+        app.buttons["appearance.permission.cancel"].click()
+        XCTAssertTrue(explanation.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(darkButton.isSelected)
+
+        darkButton.click()
+        XCTAssertTrue(explanation.waitForExistence(timeout: 5))
+        app.buttons["appearance.permission.continue"].click()
+        XCTAssertTrue(explanation.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(darkButton.isSelected)
+
+        let lightButton = app.buttons["appearance.light"]
+        lightButton.click()
+        XCTAssertTrue(lightButton.isSelected)
+        XCTAssertFalse(explanation.exists)
+    }
+
     @MainActor func testAppearanceCreateApplyEditAndDeleteFlow() {
         let app = XCUIApplication()
         app.launchEnvironment["SHIMU_UI_TEST_SCENARIO"] = "loaded"

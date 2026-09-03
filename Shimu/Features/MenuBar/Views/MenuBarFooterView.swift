@@ -2,9 +2,11 @@ import AppKit
 import SwiftUI
 
 struct MenuBarFooterView: View {
+    @Environment(\.openSettings) private var openSettings
+
     var body: some View {
         HStack(spacing: 8) {
-            SettingsLink {
+            Button(action: presentSettings) {
                 Label("设置", systemImage: "gear")
                     .labelStyle(.iconOnly)
                     .frame(width: 44, height: 44)
@@ -31,6 +33,11 @@ struct MenuBarFooterView: View {
             .accessibilityIdentifier("app.quit")
         }
         .padding(.horizontal, 12)
+    }
+
+    private func presentSettings() {
+        NSApplication.shared.activate()
+        openSettings()
     }
 
     private func terminateApplication() {

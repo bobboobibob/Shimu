@@ -314,6 +314,90 @@ struct WallpaperLibraryServiceTests {
         #expect(orderStore.saveCalls.last?.fileNames == ["two.jpg", "one.jpg", "three.jpg"])
     }
 
+    @Test("重复恢复新增图片时保留自定义顺序并追加新图片")
+    func repeatedRestoreAppendsNewItemsAfterSavedOrder() async {
+        // Given
+        let folderURL = URL(fileURLWithPath: "/tmp/Wallpapers", isDirectory: true)
+        let firstItem = WallpaperItem.fixture(url: folderURL.appending(path: "one.jpg"))
+        let secondItem = WallpaperItem.fixture(url: folderURL.appending(path: "two.jpg"))
+        let thirdItem = WallpaperItem.fixture(url: folderURL.appending(path: "three.jpg"))
+        let bookmarkStore = WallpaperFolderBookmarkStoringSpyingStub()
+        bookmarkStore.dataToLoad = Data([1])
+        let bookmarkClient = WallpaperFolderBookmarkingSpyingStub()
+        bookmarkClient.resolvedBookmarkToReturn = .init(url: folderURL, isStale: false)
+        let enumerator = WallpaperFileEnumeratingSpyingStub()
+        await enumerator.setItemsToReturn([firstItem, secondItem])
+        let orderStore = WallpaperOrderStoringSpyingStub()
+        orderStore.ordersByFolderPath[folderURL.standardizedFileURL.path] = [
+            "two.jpg", "one.jpg",
+        ]
+        let service = WallpaperLibraryService(
+            bookmarkStore: bookmarkStore,
+            bookmarkClient: bookmarkClient,
+            resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
+            enumerator: enumerator,
+            orderStore: orderStore
+        )
+
+        // When
+        let initialState = await service.restoreFolder()
+        await enumerator.setItemsToReturn([firstItem, secondItem, thirdItem])
+        let refreshedState = await service.restoreFolder()
+
+        // Then
+        #expect(initialState == .loaded(
+            folderName: "Wallpapers",
+            items: [secondItem, firstItem]
+        ))
+        #expect(refreshedState == .loaded(
+            folderName: "Wallpapers",
+            items: [secondItem, firstItem, thirdItem]
+        ))
+        #expect(orderStore.saveCalls.last?.fileNames == ["two.jpg", "one.jpg", "three.jpg"])
+    }
+
+    @Test("重复恢复删除图片时保留剩余顺序并清理顺序键")
+    func repeatedRestoreRemovesMissingItemsFromSavedOrder() async {
+        // Given
+        let folderURL = URL(fileURLWithPath: "/tmp/Wallpapers", isDirectory: true)
+        let firstItem = WallpaperItem.fixture(url: folderURL.appending(path: "one.jpg"))
+        let secondItem = WallpaperItem.fixture(url: folderURL.appending(path: "two.jpg"))
+        let thirdItem = WallpaperItem.fixture(url: folderURL.appending(path: "three.jpg"))
+        let bookmarkStore = WallpaperFolderBookmarkStoringSpyingStub()
+        bookmarkStore.dataToLoad = Data([1])
+        let bookmarkClient = WallpaperFolderBookmarkingSpyingStub()
+        bookmarkClient.resolvedBookmarkToReturn = .init(url: folderURL, isStale: false)
+        let enumerator = WallpaperFileEnumeratingSpyingStub()
+        await enumerator.setItemsToReturn([firstItem, secondItem, thirdItem])
+        let orderStore = WallpaperOrderStoringSpyingStub()
+        orderStore.ordersByFolderPath[folderURL.standardizedFileURL.path] = [
+            "three.jpg", "one.jpg", "two.jpg",
+        ]
+        let service = WallpaperLibraryService(
+            bookmarkStore: bookmarkStore,
+            bookmarkClient: bookmarkClient,
+            resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
+            enumerator: enumerator,
+            orderStore: orderStore
+        )
+
+        // When
+        let initialState = await service.restoreFolder()
+        await enumerator.setItemsToReturn([secondItem, thirdItem])
+        let refreshedState = await service.restoreFolder()
+
+        // Then
+        #expect(initialState == .loaded(
+            folderName: "Wallpapers",
+            items: [thirdItem, firstItem, secondItem]
+        ))
+        #expect(refreshedState == .loaded(
+            folderName: "Wallpapers",
+            items: [thirdItem, secondItem]
+        ))
+        #expect(orderStore.saveCalls.last?.fileNames == ["three.jpg", "two.jpg"])
+    }
+
     @Test("失效和重复顺序键会被清理并回写")
     func cleansInvalidSavedOrder() async {
         // Given

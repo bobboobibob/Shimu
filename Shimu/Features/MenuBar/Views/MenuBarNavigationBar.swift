@@ -30,8 +30,27 @@ struct MenuBarNavigationBar: View {
                 chooseFolder: chooseFolder,
                 chooseSingleImage: chooseSingleImage
             )
+
+            Button(action: refreshWallpaperLibrary) {
+                Label("刷新壁纸文件夹", systemImage: "arrow.clockwise")
+                    .labelStyle(.iconOnly)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .disabled(!appModel.canRefreshWallpaperLibrary)
+            .help("刷新壁纸文件夹")
+            .accessibilityLabel("刷新壁纸文件夹") // [VERIFY] 与真实动作和帮助文本一致
+            .accessibilityInputLabels(["刷新壁纸文件夹", "刷新壁纸", "重新扫描文件夹"])
+            .accessibilityIdentifier("wallpaper.library.refresh")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
+    }
+
+    private func refreshWallpaperLibrary() {
+        Task { @MainActor in
+            await appModel.refreshWallpaperLibrary()
+        }
     }
 }

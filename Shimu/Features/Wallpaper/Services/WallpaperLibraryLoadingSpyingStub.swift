@@ -5,6 +5,7 @@ import Foundation
 final class WallpaperLibraryLoadingSpyingStub: WallpaperLibraryLoading {
     var restoreResultToReturn: WallpaperLibraryState = .noFolder
     var selectResultToReturn: WallpaperLibraryState = .noFolder
+    var restoreHandler: (@MainActor () async -> WallpaperLibraryState)?
     var selectHandler: (@MainActor (URL) async -> WallpaperLibraryState)?
     private(set) var restoreCallCount = 0
     private(set) var selectedURLs: [URL] = []
@@ -12,6 +13,9 @@ final class WallpaperLibraryLoadingSpyingStub: WallpaperLibraryLoading {
 
     func restoreFolder() async -> WallpaperLibraryState {
         restoreCallCount += 1
+        if let restoreHandler {
+            return await restoreHandler()
+        }
         return restoreResultToReturn
     }
 

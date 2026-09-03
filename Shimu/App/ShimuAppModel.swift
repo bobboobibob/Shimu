@@ -42,6 +42,20 @@ final class ShimuAppModel {
     var isGlobalSystemWriteInProgress: Bool {
         isApplyingWallpaper || isChangingAppearance || isApplyingScene
     }
+    var canRefreshWallpaperLibrary: Bool {
+        guard wallpaperLibrary != nil, !isGlobalSystemWriteInProgress else { return false }
+
+        return switch wallpaperLibraryState {
+        case .loaded, .empty, .failed(.enumerationFailed):
+            true
+        case .noFolder,
+             .loading,
+             .permissionLost,
+             .failed(.bookmarkCreationFailed),
+             .failed(.serviceUnavailable):
+            false
+        }
+    }
 
     @ObservationIgnored private let wallpaperApplier: any DesktopWallpaperApplying
     @ObservationIgnored private let resourceAccess: any SecurityScopedResourceAccessing
@@ -220,6 +234,13 @@ final class ShimuAppModel {
         hasRestoredWallpaperLibrary = true
         let requestID = beginWallpaperLibraryRequest()
         let state = await wallpaperLibrary.selectFolder(at: url)
+        finishWallpaperLibraryRequest(state, requestID: requestID)
+    }
+
+    func refreshWallpaperLibrary() async {
+        guard canRefreshWallpaperLibrary, let wallpaperLibrary else { return }
+        let requestID = beginWallpaperLibraryRequest()
+        let state = await wallpaperLibrary.restoreFolder()
         finishWallpaperLibraryRequest(state, requestID: requestID)
     }
 

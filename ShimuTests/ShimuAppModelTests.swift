@@ -232,6 +232,226 @@ struct ShimuAppModelTests {
         #expect(model.wallpaperLibraryState == .loaded(folderName: "Second", items: [secondItem]))
     }
 
+    @Test("已加载文件夹可以手动刷新并采用最新结果")
+    func refreshesLoadedWallpaperLibrary() async {
+        // Given
+        let folderURL = URL(fileURLWithPath: "/tmp/Wallpapers", isDirectory: true)
+        let firstItem = WallpaperItem.fixture(url: folderURL.appending(path: "one.jpg"))
+        let secondItem = WallpaperItem.fixture(url: folderURL.appending(path: "two.jpg"))
+        let library = WallpaperLibraryLoadingSpyingStub()
+        library.selectResultToReturn = .loaded(folderName: "Wallpapers", items: [firstItem])
+        let model = ShimuAppModel(
+            wallpaperApplier: DesktopWallpaperApplyingSpyingStub(),
+            resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
+            wallpaperLibrary: library
+        )
+        await model.selectWallpaperFolder(at: folderURL)
+        library.restoreResultToReturn = .loaded(
+            folderName: "Wallpapers",
+            items: [firstItem, secondItem]
+        )
+
+        // When
+        await model.refreshWallpaperLibrary()
+
+        // Then
+        #expect(library.restoreCallCount == 1)
+        #expect(model.wallpaperLibraryState == .loaded(
+            folderName: "Wallpapers",
+            items: [firstItem, secondItem]
+        ))
+        #expect(model.canRefreshWallpaperLibrary)
+    }
+
+    @Test("无文件夹和不可恢复错误不会发起刷新")
+    func rejectsRefreshWithoutRecoverableFolder() async {
+        // Given
+        let folderURL = URL(fileURLWithPath: "/tmp/Wallpapers", isDirectory: true)
+        let library = WallpaperLibraryLoadingSpyingStub()
+        let model = ShimuAppModel(
+            wallpaperApplier: DesktopWallpaperApplyingSpyingStub(),
+            resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
+            wallpaperLibrary: library
+        )
+
+        // When
+        await model.refreshWallpaperLibrary()
+
+        // Then
+        #expect(model.wallpaperLibraryState == .noFolder)
+        #expect(model.canRefreshWallpaperLibrary == false)
+        #expect(library.restoreCallCount == 0)
+
+        // When
+        library.selectResultToReturn = .failed(.bookmarkCreationFailed)
+        await model.selectWallpaperFolder(at: folderURL)
+        await model.refreshWallpaperLibrary()
+
+        // Then
+        #expect(model.wallpaperLibraryState == .failed(.bookmarkCreationFailed))
+        #expect(model.canRefreshWallpaperLibrary == false)
+        #expect(library.restoreCallCount == 0)
+
+        // When
+        library.selectResultToReturn = .permissionLost(folderName: "Wallpapers")
+        await model.selectWallpaperFolder(at: folderURL)
+        await model.refreshWallpaperLibrary()
+
+        // Then
+        #expect(model.wallpaperLibraryState == .permissionLost(folderName: "Wallpapers"))
+        #expect(model.canRefreshWallpaperLibrary == false)
+        #expect(library.restoreCallCount == 0)
+
+        // When
+        library.selectResultToReturn = .failed(.serviceUnavailable)
+        await model.selectWallpaperFolder(at: folderURL)
+        await model.refreshWallpaperLibrary()
+
+        // Then
+        #expect(model.wallpaperLibraryState == .failed(.serviceUnavailable))
+        #expect(model.canRefreshWallpaperLibrary == false)
+        #expect(library.restoreCallCount == 0)
+    }
+
+    @Test("空文件夹和枚举失败状态允许重试刷新")
+    func refreshesRecoverableWallpaperLibraryStates() async {
+        // Given
+        let folderURL = URL(fileURLWithPath: "/tmp/Wallpapers", isDirectory: true)
+        let recoverableStates: [WallpaperLibraryState] = [
+            .empty(folderName: "Wallpapers"),
+            .failed(.enumerationFailed),
+        ]
+
+        for recoverableState in recoverableStates {
+            let library = WallpaperLibraryLoadingSpyingStub()
+            library.selectResultToReturn = recoverableState
+            library.restoreResultToReturn = .empty(folderName: "Wallpapers")
+            let model = ShimuAppModel(
+                wallpaperApplier: DesktopWallpaperApplyingSpyingStub(),
+                resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
+                wallpaperLibrary: library
+            )
+            await model.selectWallpaperFolder(at: folderURL)
+
+            // When
+            let canRefresh = model.canRefreshWallpaperLibrary
+            await model.refreshWallpaperLibrary()
+
+            // Then
+            #expect(canRefresh)
+            #expect(library.restoreCallCount == 1)
+            #expect(model.wallpaperLibraryState == .empty(folderName: "Wallpapers"))
+        }
+    }
+
+    @Test("慢刷新结果不会覆盖较新的文件夹选择")
+    func ignoresRefreshResultSupersededByFolderSelection() async {
+        // Given
+        let firstURL = URL(fileURLWithPath: "/tmp/First", isDirectory: true)
+        let secondURL = URL(fileURLWithPath: "/tmp/Second", isDirectory: true)
+        let firstItem = WallpaperItem.fixture(url: firstURL.appending(path: "first.jpg"))
+        let secondItem = WallpaperItem.fixture(url: secondURL.appending(path: "second.jpg"))
+        let gate = AsyncGate()
+        let library = WallpaperLibraryLoadingSpyingStub()
+        library.selectResultToReturn = .loaded(folderName: "First", items: [firstItem])
+        let model = ShimuAppModel(
+            wallpaperApplier: DesktopWallpaperApplyingSpyingStub(),
+            resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
+            wallpaperLibrary: library
+        )
+        await model.selectWallpaperFolder(at: firstURL)
+        library.restoreHandler = {
+            await gate.wait()
+            return .loaded(folderName: "First", items: [firstItem])
+        }
+
+        // When
+        let refreshTask = Task { @MainActor in
+            await model.refreshWallpaperLibrary()
+        }
+        await gate.waitUntilOccupied()
+        library.selectResultToReturn = .loaded(folderName: "Second", items: [secondItem])
+        await model.selectWallpaperFolder(at: secondURL)
+        await gate.open()
+        await refreshTask.value
+
+        // Then
+        #expect(library.restoreCallCount == 1)
+        #expect(model.wallpaperLibraryState == .loaded(folderName: "Second", items: [secondItem]))
+    }
+
+    @Test("刷新期间使用加载状态阻止重复刷新")
+    func preventsDuplicateRefreshWhileLoading() async {
+        // Given
+        let folderURL = URL(fileURLWithPath: "/tmp/Wallpapers", isDirectory: true)
+        let item = WallpaperItem.fixture(url: folderURL.appending(path: "one.jpg"))
+        let gate = AsyncGate()
+        let library = WallpaperLibraryLoadingSpyingStub()
+        library.selectResultToReturn = .loaded(folderName: "Wallpapers", items: [item])
+        let model = ShimuAppModel(
+            wallpaperApplier: DesktopWallpaperApplyingSpyingStub(),
+            resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
+            wallpaperLibrary: library
+        )
+        await model.selectWallpaperFolder(at: folderURL)
+        library.restoreHandler = {
+            await gate.wait()
+            return .loaded(folderName: "Wallpapers", items: [item])
+        }
+
+        // When
+        let refreshTask = Task { @MainActor in
+            await model.refreshWallpaperLibrary()
+        }
+        await gate.waitUntilOccupied()
+        await model.refreshWallpaperLibrary()
+
+        // Then
+        #expect(model.wallpaperLibraryState == .loading)
+        #expect(model.canRefreshWallpaperLibrary == false)
+        #expect(library.restoreCallCount == 1)
+
+        await gate.open()
+        await refreshTask.value
+        #expect(model.wallpaperLibraryState == .loaded(folderName: "Wallpapers", items: [item]))
+    }
+
+    @Test("系统写操作进行中不允许刷新壁纸文件夹")
+    func rejectsWallpaperRefreshDuringSystemWrite() async {
+        // Given
+        let folderURL = URL(fileURLWithPath: "/tmp/Wallpapers", isDirectory: true)
+        let item = WallpaperItem.fixture(url: folderURL.appending(path: "one.jpg"))
+        let applyGate = AsyncGate()
+        let library = WallpaperLibraryLoadingSpyingStub()
+        library.selectResultToReturn = .loaded(folderName: "Wallpapers", items: [item])
+        let applier = DesktopWallpaperApplyingSpyingStub()
+        applier.applyHandler = { _ in
+            await applyGate.wait()
+            return .success
+        }
+        let model = ShimuAppModel(
+            wallpaperApplier: applier,
+            resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
+            wallpaperLibrary: library
+        )
+        await model.selectWallpaperFolder(at: folderURL)
+        let applyTask = Task { @MainActor in
+            await model.applyWallpaper(at: folderURL.appending(path: "active.jpg"))
+        }
+        await applyGate.waitUntilOccupied()
+
+        // When
+        await model.refreshWallpaperLibrary()
+
+        // Then
+        #expect(model.canRefreshWallpaperLibrary == false)
+        #expect(library.restoreCallCount == 0)
+        #expect(model.wallpaperLibraryState == .loaded(folderName: "Wallpapers", items: [item]))
+
+        await applyGate.open()
+        await applyTask.value
+    }
+
     @Test("将末项移动到首项之前并保存完整顺序")
     func movesLastWallpaperBeforeFirst() async {
         // Given

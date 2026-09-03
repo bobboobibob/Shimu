@@ -18,8 +18,4 @@ struct SystemLaunchAtLoginService: LaunchAtLoginServicing {
     func disable() throws {
         try service.unregister()
     }
-
-    func openSystemSettings() {
-        SMAppService.openSystemSettingsLoginItems()
-    }
 }

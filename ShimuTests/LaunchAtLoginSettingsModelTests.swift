@@ -38,7 +38,6 @@ struct LaunchAtLoginSettingsModelTests {
         #expect(model.status == .requiresApproval)
         #expect(model.isRequestedEnabled)
         #expect(!model.isEffectivelyEnabled)
-        #expect(model.requiresApproval)
     }
 
     @Test("初始化读取不可用状态")
@@ -50,7 +49,6 @@ struct LaunchAtLoginSettingsModelTests {
 
         #expect(model.status == .unavailable)
         #expect(!model.isRequestedEnabled)
-        #expect(model.isUnavailable)
     }
 
     @Test("启用后回读系统生效状态")
@@ -146,16 +144,6 @@ struct LaunchAtLoginSettingsModelTests {
         model.refresh()
 
         #expect(model.status == .enabled)
-    }
-
-    @Test("打开系统设置只转发一次")
-    func opensSystemSettingsOnce() {
-        let service = LaunchAtLoginServicingSpyingStub()
-        let model = LaunchAtLoginSettingsModel(service: service)
-
-        model.openSystemLoginItemsSettings()
-
-        #expect(service.openSystemSettingsCallCount == 1)
     }
 
     @Test("关闭错误会清除当前提示")

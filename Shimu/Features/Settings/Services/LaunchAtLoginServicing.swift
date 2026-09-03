@@ -3,5 +3,4 @@ protocol LaunchAtLoginServicing {
 
     func enable() throws
     func disable() throws
-    func openSystemSettings()
 }

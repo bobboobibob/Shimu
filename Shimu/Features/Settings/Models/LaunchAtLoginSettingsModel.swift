@@ -13,14 +13,6 @@ final class LaunchAtLoginSettingsModel {
         status == .enabled
     }
 
-    var requiresApproval: Bool {
-        status == .requiresApproval
-    }
-
-    var isUnavailable: Bool {
-        status == .unavailable
-    }
-
     var isPresentingError: Bool {
         get { presentedError != nil }
         set {
@@ -62,10 +54,6 @@ final class LaunchAtLoginSettingsModel {
         } catch {
             presentedError = isEnabled ? .enableFailed : .disableFailed
         }
-    }
-
-    func openSystemLoginItemsSettings() {
-        service.openSystemSettings()
     }
 
     func dismissError() {

@@ -9,32 +9,7 @@ struct LaunchAtLoginSettingsSection: View {
 
         Section("通用") {
             Toggle("登录时自动启动", isOn: requestedEnabled)
-                .disabled(model.isUnavailable)
                 .accessibilityIdentifier("settings.launchAtLogin.toggle")
-
-            Text("开启后，时幕会在你登录 Mac 时自动启动。")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-
-            if model.requiresApproval {
-                Label(
-                    "还需要在系统设置的登录项中允许时幕。",
-                    systemImage: "exclamationmark.triangle"
-                )
-
-                Button(
-                    "打开登录项设置",
-                    systemImage: "gear",
-                    action: model.openSystemLoginItemsSettings
-                )
-                .accessibilityIdentifier("settings.launchAtLogin.openSystemSettings")
-            } else if model.isUnavailable {
-                Label(
-                    "当前无法读取登录项状态，请重新打开设置或检查 App 安装。",
-                    systemImage: "exclamationmark.circle"
-                )
-                .foregroundStyle(.secondary)
-            }
         }
         .onAppear(perform: model.refresh)
         .onChange(of: scenePhase) { _, newPhase in

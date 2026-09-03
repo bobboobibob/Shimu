@@ -8,7 +8,6 @@ final class LaunchAtLoginServicingSpyingStub: LaunchAtLoginServicing {
     var disableErrorToThrow: (any Error)?
     private(set) var enableCallCount = 0
     private(set) var disableCallCount = 0
-    private(set) var openSystemSettingsCallCount = 0
 
     var status: LaunchAtLoginStatus {
         statusToReturn
@@ -34,7 +33,4 @@ final class LaunchAtLoginServicingSpyingStub: LaunchAtLoginServicing {
         }
     }
 
-    func openSystemSettings() {
-        openSystemSettingsCallCount += 1
-    }
 }

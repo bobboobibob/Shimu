@@ -17,7 +17,7 @@ struct SystemAppearanceControl: View {
             }
 
             Button(action: openWallpaperSettings) {
-                Label("打开系统壁纸设置", systemImage: "photo.on.rectangle.angled")
+                Label("打开系统壁纸设置", systemImage: "slider.horizontal.3")
                     .labelStyle(.iconOnly)
                     .frame(width: 44, height: 44)
                     .contentShape(.rect)

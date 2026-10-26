@@ -6,57 +6,52 @@ nonisolated final class ShimuCriticalFlowUITests: XCTestCase {
     }
 
     @MainActor func testAppearancePermissionExplanationFlow() {
-        let app = XCUIApplication()
-        app.launchEnvironment["SHIMU_UI_TEST_SCENARIO"] = "appearanceExplanation"
-        app.launch()
-        XCTAssertTrue(element("shimu.root", in: app).waitForExistence(timeout: 5))
-
-        let darkButton = element("appearance.dark", in: app)
-        XCTAssertTrue(darkButton.waitForExistence(timeout: 5))
-        darkButton.click()
+        let app = launch(scenario: "appearanceExplanation")
+        let appearanceButton = element("appearance.toggle", in: app)
+        assertValue("浅色模式", on: appearanceButton)
+        appearanceButton.click()
 
         let explanation = element("appearance.permission.explanation", in: app)
         XCTAssertTrue(explanation.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["appearance.permission.cancel"].exists)
         XCTAssertTrue(app.buttons["appearance.permission.continue"].exists)
-        assertNotSelected(darkButton)
+        assertValue("浅色模式", on: appearanceButton)
 
         app.buttons["appearance.permission.cancel"].click()
         XCTAssertTrue(explanation.waitForNonExistence(timeout: 5))
-        assertNotSelected(darkButton)
+        assertValue("浅色模式", on: appearanceButton)
 
-        darkButton.click()
+        appearanceButton.click()
         XCTAssertTrue(explanation.waitForExistence(timeout: 5))
         app.buttons["appearance.permission.continue"].click()
         XCTAssertTrue(explanation.waitForNonExistence(timeout: 5))
-        assertSelected(darkButton)
+        assertValue("深色模式", on: appearanceButton)
 
-        let lightButton = element("appearance.light", in: app)
-        lightButton.click()
-        assertSelected(lightButton)
+        appearanceButton.click()
+        assertValue("浅色模式", on: appearanceButton)
         XCTAssertFalse(explanation.exists)
     }
 
-    @MainActor func testSwitchesBetweenWallpaperAndSceneSections() {
+    @MainActor func testOpensWallpaperLibraryWithoutSceneControls() {
         let app = launch(scenario: "loaded")
         let wallpaperCard = app.buttons["wallpaper.card.wallpaper-1.jpg"]
-        let sceneCard = app.buttons["scene.card.00000000-0000-0000-0000-000000000001"]
         let sourceMenu = app.menuButtons["wallpaper.source.menu"]
 
-        assertSelected(element("menubar.section.wallpapers", in: app))
+        XCTAssertTrue(app.staticTexts["wallpaper.library.title"].waitForExistence(timeout: 5))
         XCTAssertTrue(wallpaperCard.waitForExistence(timeout: 5))
-        XCTAssertTrue(sourceMenu.waitForExistence(timeout: 5))
-        XCTAssertFalse(sceneCard.exists)
+        XCTAssertTrue(sourceMenu.isHittable)
+        XCTAssertTrue(app.buttons["wallpaper.library.refresh"].isHittable)
+        XCTAssertFalse(element("menubar.section.picker", in: app).exists)
+        XCTAssertFalse(element("menubar.section.scenes", in: app).exists)
+        XCTAssertFalse(app.buttons["wallpaper.scene.create.wallpaper-1.jpg"].exists)
 
-        element("menubar.section.scenes", in: app).click()
-        XCTAssertTrue(sceneCard.waitForExistence(timeout: 5))
-        XCTAssertTrue(sourceMenu.exists)
-        XCTAssertFalse(wallpaperCard.exists)
+        wallpaperCard.hover()
+        XCTAssertFalse(app.buttons["wallpaper.scene.create.wallpaper-1.jpg"].exists)
 
-        element("menubar.section.wallpapers", in: app).click()
-        XCTAssertTrue(wallpaperCard.waitForExistence(timeout: 5))
-        XCTAssertTrue(sourceMenu.exists)
-        XCTAssertFalse(sceneCard.exists)
+        sourceMenu.click()
+        XCTAssertTrue(app.menuItems["选择壁纸文件夹"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.menuItems["选择单张图片"].exists)
+        app.typeKey(.escape, modifierFlags: [])
     }
 
     @MainActor func testWallpaperCardUsesSixteenByNineFrame() {
@@ -78,63 +73,36 @@ nonisolated final class ShimuCriticalFlowUITests: XCTestCase {
         XCTAssertTrue(app.wait(for: .notRunning, timeout: 5))
     }
 
-    @MainActor func testEmptySceneSectionReturnsToWallpaperLibrary() {
+    @MainActor func testOnboardingOpensWallpaperLibraryDirectly() {
         let app = launch(scenario: "onboarding")
 
-        element("menubar.section.scenes", in: app).click()
-        let openWallpapersButton = app.buttons["scene.empty.open-wallpapers"]
-        XCTAssertTrue(openWallpapersButton.waitForExistence(timeout: 5))
-
-        openWallpapersButton.click()
-        XCTAssertTrue(
-            app.buttons["wallpaper.folder.choose.empty"].waitForExistence(timeout: 5)
-        )
-        assertSelected(element("menubar.section.wallpapers", in: app))
+        XCTAssertTrue(app.staticTexts["wallpaper.library.title"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["wallpaper.folder.choose.empty"].isHittable)
+        XCTAssertTrue(app.menuButtons["wallpaper.source.menu"].isHittable)
+        XCTAssertFalse(app.buttons["wallpaper.library.refresh"].isEnabled)
+        XCTAssertFalse(element("menubar.section.picker", in: app).exists)
     }
 
-    @MainActor func testAppearanceCreateApplyEditAndDeleteFlow() {
-        let app = XCUIApplication()
-        app.launchEnvironment["SHIMU_UI_TEST_SCENARIO"] = "loaded"
-        app.launch()
-        XCTAssertTrue(element("shimu.root", in: app).waitForExistence(timeout: 5))
-
-        let darkButton = element("appearance.dark", in: app)
-        XCTAssertTrue(darkButton.waitForExistence(timeout: 5))
-        darkButton.click()
-        assertSelected(darkButton)
+    @MainActor func testAppliesWallpaperAndAppearanceIndependently() {
+        let app = launch(scenario: "loaded")
+        let appearanceButton = element("appearance.toggle", in: app)
+        assertValue("浅色模式", on: appearanceButton)
+        appearanceButton.click()
+        assertValue("深色模式", on: appearanceButton)
 
         let wallpaperButton = app.buttons["wallpaper.card.wallpaper-1.jpg"]
         XCTAssertTrue(wallpaperButton.waitForExistence(timeout: 5))
         wallpaperButton.click()
+        let selection = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "selected == true"),
+            object: wallpaperButton
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [selection], timeout: 5), .completed)
+        assertValue("深色模式", on: appearanceButton)
+
+        appearanceButton.click()
+        assertValue("浅色模式", on: appearanceButton)
         XCTAssertTrue(wallpaperButton.isSelected)
-
-        let createButton = app.buttons["wallpaper.scene.create.wallpaper-1.jpg"]
-        XCTAssertTrue(createButton.waitForExistence(timeout: 5))
-        createButton.click()
-
-        let nameField = app.textFields["scene.editor.name"]
-        XCTAssertTrue(nameField.waitForExistence(timeout: 5))
-        XCTAssertEqual(nameField.value as? String, "wallpaper-1")
-        app.buttons["scene.editor.save"].click()
-
-        element("menubar.section.scenes", in: app).click()
-        XCTAssertTrue(app.buttons["wallpaper-1"].waitForExistence(timeout: 5))
-        app.buttons["wallpaper-1"].click()
-
-        let knownSceneID = "00000000-0000-0000-0000-000000000001"
-        let sceneMenu = app.menuButtons["scene.menu.\(knownSceneID)"]
-        XCTAssertTrue(sceneMenu.waitForExistence(timeout: 5))
-        sceneMenu.click()
-        app.menuItems["编辑组合"].click()
-        XCTAssertTrue(app.textFields["scene.editor.name"].waitForExistence(timeout: 5))
-        app.buttons["scene.editor.cancel"].click()
-
-        sceneMenu.click()
-        app.menuItems["删除组合"].click()
-        let deleteButton = app.sheets.firstMatch.buttons["删除“工作”"]
-        XCTAssertTrue(deleteButton.waitForExistence(timeout: 5))
-        deleteButton.click()
-        XCTAssertFalse(app.buttons["scene.card.\(knownSceneID)"].exists)
     }
 
     @MainActor private func launch(scenario: String) -> XCUIApplication {
@@ -149,19 +117,21 @@ nonisolated final class ShimuCriticalFlowUITests: XCTestCase {
         app.descendants(matching: .any)[identifier]
     }
 
-    @MainActor private func assertSelected(
-        _ element: XCUIElement,
+    @MainActor private func assertValue(
+        _ value: String,
+        on element: XCUIElement,
         file: StaticString = #filePath,
         line: UInt = #line
     ) {
-        XCTAssertEqual(String(describing: element.value ?? ""), "1", file: file, line: line)
-    }
-
-    @MainActor private func assertNotSelected(
-        _ element: XCUIElement,
-        file: StaticString = #filePath,
-        line: UInt = #line
-    ) {
-        XCTAssertEqual(String(describing: element.value ?? ""), "0", file: file, line: line)
+        let expectation = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", value),
+            object: element
+        )
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [expectation], timeout: 5),
+            .completed,
+            file: file,
+            line: line
+        )
     }
 }

@@ -3,7 +3,6 @@ import UniformTypeIdentifiers
 
 struct MenuBarRootView: View {
     @Environment(ShimuAppModel.self) private var appModel
-    @State private var selectedSection: MenuBarSection = .wallpapers
     @State private var isFolderImporterPresented = false
     @State private var isSingleImageImporterPresented = false
 
@@ -18,21 +17,12 @@ struct MenuBarRootView: View {
             Divider()
 
             MenuBarNavigationBar(
-                selection: $selectedSection,
                 chooseFolder: presentFolderImporter,
                 chooseSingleImage: presentSingleImageImporter
             )
 
-            Group {
-                switch selectedSection {
-                case .wallpapers:
-                    WallpaperLibraryView(chooseFolder: presentFolderImporter)
-                case .scenes:
-                    DesktopSceneSection(selectedSection: $selectedSection)
-                        .padding(12)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            WallpaperLibraryView(chooseFolder: presentFolderImporter)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             Divider()
 
@@ -45,7 +35,6 @@ struct MenuBarRootView: View {
         ) { } message: {
             Text(appModel.presentedError?.message ?? "")
         }
-        .sheet(item: $appModel.desktopSceneDraft, content: DesktopSceneEditorView.init)
         .fileImporter(
             isPresented: $isFolderImporterPresented,
             allowedContentTypes: [.folder],
@@ -81,7 +70,6 @@ struct MenuBarRootView: View {
             }
             Task { @MainActor in
                 await appModel.selectWallpaperFolder(at: url)
-                selectedSection = .wallpapers
             }
         case .failure(let error):
             appModel.presentFileSelectionError(for: error)

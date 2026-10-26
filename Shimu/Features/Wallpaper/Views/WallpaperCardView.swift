@@ -5,8 +5,6 @@ struct WallpaperCardView: View {
     @Environment(ShimuAppModel.self) private var appModel
     @State private var thumbnail: CGImage?
     @State private var hasThumbnailFailure = false
-    @State private var isHovering = false
-    @FocusState private var isCreateSceneFocused: Bool
 
     let item: WallpaperItem
     let isSelected: Bool
@@ -23,99 +21,76 @@ struct WallpaperCardView: View {
         item.url.deletingPathExtension().lastPathComponent
     }
 
-    private var isCreateSceneVisible: Bool {
-        isHovering || isCreateSceneFocused
-    }
-
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            Button(action: applyWallpaper) {
-                Color.clear
-                    .aspectRatio(16 / 9, contentMode: .fit)
-                    .background(.quaternary)
-                    .overlay {
-                        Group {
-                            if let thumbnail {
-                                Image(decorative: thumbnail, scale: 1)
-                                    .resizable()
-                                    .scaledToFill()
-                                    .accessibilityIgnoresInvertColors()
-                            } else if hasThumbnailFailure {
-                                Image(systemName: "photo.badge.exclamationmark")
-                                    .font(.title)
-                                    .foregroundStyle(.secondary)
-                                    .accessibilityHidden(true)
-                            } else {
-                                ProgressView()
-                                    .controlSize(.small)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .clipped()
-                    }
-                    .overlay(alignment: .bottomLeading) {
-                        if isSelected {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.caption)
-                                .foregroundStyle(.primary)
-                                .padding(5)
-                                .background(.thickMaterial, in: .circle)
-                                .padding(6)
+        Button(action: applyWallpaper) {
+            Color.clear
+                .aspectRatio(16 / 9, contentMode: .fit)
+                .background(.quaternary)
+                .overlay {
+                    Group {
+                        if let thumbnail {
+                            Image(decorative: thumbnail, scale: 1)
+                                .resizable()
+                                .scaledToFill()
+                                .accessibilityIgnoresInvertColors()
+                        } else if hasThumbnailFailure {
+                            Image(systemName: "photo.badge.exclamationmark")
+                                .font(.title)
+                                .foregroundStyle(.secondary)
                                 .accessibilityHidden(true)
+                        } else {
+                            ProgressView()
+                                .controlSize(.small)
                         }
                     }
-                    .compositingGroup()
-                    .clipShape(.rect(cornerRadius: 8))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 8)
-                            .stroke(isSelected ? Color.accentColor : .clear, lineWidth: 2)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
+                }
+                .overlay(alignment: .bottomLeading) {
+                    if isSelected {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.caption)
+                            .foregroundStyle(.primary)
+                            .padding(5)
+                            .background(.thickMaterial, in: .circle)
+                            .padding(6)
+                            .accessibilityHidden(true)
                     }
-            }
-            .buttonStyle(.plain)
-            .disabled(isApplying)
-            .accessibilityLabel("\(accessibilityName) 壁纸") // [VERIFY] 保留可识别的文件名并去掉扩展名噪音
-            .accessibilityInputLabels([item.displayName, accessibilityName])
-            .accessibilityValue(accessibilityValue)
-            .accessibilityAddTraits(isSelected ? .isSelected : [])
-            .accessibilityIdentifier("wallpaper.card.\(item.displayName)")
-            .contextMenu {
-                Button("移到最前", systemImage: "arrow.up.to.line", action: moveToStart)
-                    .disabled(previousItemID == nil)
-                Button("向前移动", systemImage: "arrow.up", action: moveBackward)
-                    .disabled(previousItemID == nil)
-                Button("向后移动", systemImage: "arrow.down", action: moveForward)
-                    .disabled(nextItemID == nil)
-                Button("移到最后", systemImage: "arrow.down.to.line", action: moveToEnd)
-                    .disabled(nextItemID == nil)
-            }
-            .accessibilityActions {
-                Button("移到最前", action: moveToStart)
-                    .disabled(previousItemID == nil)
-                Button("向前移动", action: moveBackward)
-                    .disabled(previousItemID == nil)
-                Button("向后移动", action: moveForward)
-                    .disabled(nextItemID == nil)
-                Button("移到最后", action: moveToEnd)
-                    .disabled(nextItemID == nil)
-            }
-
-            Button(action: createScene) {
-                Label("存为组合", systemImage: "plus.rectangle.on.rectangle")
-                    .labelStyle(.iconOnly)
-                    .padding(6)
-                    .frame(width: 44, height: 44, alignment: .topTrailing)
-                    .contentShape(.rect)
-                    .opacity(isCreateSceneVisible ? 1 : 0)
-            }
-            .buttonStyle(.plain)
-            .disabled(isApplying)
-            .focused($isCreateSceneFocused)
-            .help("存为组合")
-            .accessibilityLabel("存为组合") // [VERIFY] 与现有可见动作名称一致
-            .accessibilityInputLabels(["存为组合", "将 \(accessibilityName) 存为组合"])
-            .accessibilityIdentifier("wallpaper.scene.create.\(item.displayName)")
+                }
+                .compositingGroup()
+                .clipShape(.rect(cornerRadius: 8))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8)
+                        .stroke(isSelected ? Color.accentColor : .clear, lineWidth: 2)
+                }
         }
-        .onHover { isHovering = $0 }
+        .buttonStyle(.plain)
+        .disabled(isApplying)
+        .accessibilityLabel("\(accessibilityName) 壁纸") // [VERIFY] 保留可识别的文件名并去掉扩展名噪音
+        .accessibilityInputLabels([item.displayName, accessibilityName])
+        .accessibilityValue(accessibilityValue)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("wallpaper.card.\(item.displayName)")
+        .contextMenu {
+            Button("移到最前", systemImage: "arrow.up.to.line", action: moveToStart)
+                .disabled(previousItemID == nil)
+            Button("向前移动", systemImage: "arrow.up", action: moveBackward)
+                .disabled(previousItemID == nil)
+            Button("向后移动", systemImage: "arrow.down", action: moveForward)
+                .disabled(nextItemID == nil)
+            Button("移到最后", systemImage: "arrow.down.to.line", action: moveToEnd)
+                .disabled(nextItemID == nil)
+        }
+        .accessibilityActions {
+            Button("移到最前", action: moveToStart)
+                .disabled(previousItemID == nil)
+            Button("向前移动", action: moveBackward)
+                .disabled(previousItemID == nil)
+            Button("向后移动", action: moveForward)
+                .disabled(nextItemID == nil)
+            Button("移到最后", action: moveToEnd)
+                .disabled(nextItemID == nil)
+        }
         .task(id: item.thumbnailCacheKey) {
             let image = await thumbnailService.thumbnail(for: item, maxPixelSize: 400)
             guard !Task.isCancelled else { return }
@@ -139,10 +114,6 @@ struct WallpaperCardView: View {
         Task { @MainActor in
             await appModel.applyWallpaper(at: item.url)
         }
-    }
-
-    private func createScene() {
-        appModel.beginCreatingDesktopScene(from: item)
     }
 
     private func moveToStart() {

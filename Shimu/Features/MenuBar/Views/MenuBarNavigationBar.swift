@@ -2,22 +2,16 @@ import SwiftUI
 
 struct MenuBarNavigationBar: View {
     @Environment(ShimuAppModel.self) private var appModel
-    @Binding var selection: MenuBarSection
     let chooseFolder: () -> Void
     let chooseSingleImage: () -> Void
 
     var body: some View {
         HStack(spacing: 8) {
-            Picker("内容", selection: $selection) {
-                ForEach(MenuBarSection.allCases) { section in
-                    Label(section.title, systemImage: section.systemImage)
-                        .tag(section)
-                        .accessibilityIdentifier("menubar.section.\(section.rawValue)")
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("menubar.section.picker")
+            Text("壁纸库")
+                .font(.headline)
+                .accessibilityIdentifier("wallpaper.library.title")
+
+            Spacer(minLength: 0)
 
             if appModel.isApplyingWallpaper {
                 ProgressView()

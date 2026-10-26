@@ -25,7 +25,19 @@ rtk xcodebuild -project Shimu.xcodeproj -scheme Shimu -configuration Release -de
 
 macOS UI 测试还必须真实运行，只有 `build-for-testing` 成功不等于 XCUITest 通过。如果当前 Xcode 持续报告 `DebuggerVersionStore` 或 `no debugger version`，停止 UI 测试并修复／重装对应 Xcode 或 LLDB 组件后重跑；不得把“UI 测试已编译”写成“无障碍审计已通过”。
 
-当前验证记录（2026-08-28）：默认 Xcode 26.6 能完成 UI test build，但在启动前受 `DebuggerVersionStore/no debugger version` 阻塞；同一源码改用本机 Xcode 27 beta 后，5 个状态无障碍审计和 1 个关键流程测试共 6 项全部通过，结果包为 `/tmp/Shimu-Step5-AllUI-Final-3.xcresult`。测试框架另报告 2 条 `[Internal]` QoS priority-inversion runtime warning，未关联到测试失败或应用源码。全量单元测试 60 项、参数化运行 63 次通过，结果包为 `/tmp/Shimu-Step5-Unit-Final-2.xcresult`；无签名 Release build 同轮通过。以上 `/tmp` 路径都是临时证据，不属于发布物。
+### 组合移除 S1（2026-10-26）
+
+界面直接展示壁纸库，组合视图和页签模型已删除；内部组合服务暂留至 S2，旧数据不清理。UI 测试已改为当前的外观切换按钮，并删除组合专属审计豁免。
+
+Debug 与 Release 构建通过（Xcode 27.0，DerivedData：`/tmp/Shimu-RemoveScenes-S1-Debug`、`/tmp/Shimu-RemoveScenes-S1-Release`）。10 项 UI 测试通过，其中 4 项无障碍审计、6 项关键流程；`xcresulttool get test-results summary` 回读为 Passed、0 失败、0 跳过，结果：`/tmp/Shimu-RemoveScenes-S1-UI.xcresult`。Xcode 输出 debugger version 查询警告，但测试实际执行完成，结果包无 runtime warning。
+
+SwiftUI Pro 审计：本步范围内未发现阻断项。已核对删除的选择／悬停／焦点状态、错误 alert 的 Binding、壁纸 Button 与缩略图 task、排序辅助动作、静态标题语义和共享服务边界；组合专属审计豁免已移除，未扩大过滤。外观测试改用 `appearance.toggle` 及真实浅深色值，并等待异步状态。
+
+未执行模拟器目视、真实 Mac 人工验收或发布。
+
+### 历史验证记录（以下为 2026-08-28 原始记录）
+
+历史验证记录（2026-08-28）：默认 Xcode 26.6 能完成 UI test build，但在启动前受 `DebuggerVersionStore/no debugger version` 阻塞；同一源码改用本机 Xcode 27 beta 后，5 个状态无障碍审计和 1 个关键流程测试共 6 项全部通过，结果包为 `/tmp/Shimu-Step5-AllUI-Final-3.xcresult`。测试框架另报告 2 条 `[Internal]` QoS priority-inversion runtime warning，未关联到测试失败或应用源码。全量单元测试 60 项、参数化运行 63 次通过，结果包为 `/tmp/Shimu-Step5-Unit-Final-2.xcresult`；无签名 Release build 同轮通过。以上 `/tmp` 路径都是临时证据，不属于发布物。
 
 本轮故障修复验证记录（2026-08-28）：全量单元测试 60 项、参数化运行 63 次通过，结果包为 `/tmp/Shimu-Final-Step3-Unit.xcresult`；Xcode 27 beta 真实运行 6 个状态无障碍审计和 2 个关键流程测试，共 8 项、0 失败，结果包为 `/tmp/Shimu-Final-Step3-UI.xcresult`。UI 测试框架仍报告 2 条 `[Internal]` QoS priority-inversion runtime warning，未关联到失败或具体 App 源码。正常签名的 Debug 与 Release build 均通过，产物分别位于 `/tmp/Shimu-Final-Step3-Debug/Build/Products/Debug/Shimu.app` 和 `/tmp/Shimu-Final-Release-Step3/Build/Products/Release/Shimu.app`；两者签名 Identifier 均为 `com.alcolife.shimu`，完整包含 Sandbox、用户选择只读文件、App-scoped bookmark 和 Apple Events entitlement，严格签名验证通过。Release 未包含 UI 测试场景、测试窗口标题或测试壁纸 fixture 字符串。
 
@@ -98,7 +110,7 @@ rtk ditto -c -k --keepParent /tmp/ShimuExport/Shimu.app /tmp/Shimu-stapled.zip
 ## 6. 安装与回滚
 
 - 在另一台未安装 Xcode 的真实 Mac 解压并首次启动。
-- 验证 Gatekeeper、文件夹选择、Automation 授权、壁纸、外观和场景组合。
+- 验证 Gatekeeper、文件夹选择、Automation 授权、壁纸、独立外观切换及 Space 同步；确认组合入口已移除。
 - 发现发布阻断时停止分发；保留上一份已验证 ZIP，不覆盖旧发布物。
 - 代码回滚使用 `git revert <commit>`，不 reset、rebase 或 force-push。
 - Git 回滚不会自动恢复用户当前壁纸、外观或本机 `desktop-scenes.json`。

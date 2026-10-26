@@ -38,6 +38,13 @@ nonisolated final class ShimuAccessibilityUITests: XCTestCase {
         try audit(app)
     }
 
+    @MainActor func testLoadedGalleryAccessibilityAfterHoveringAppearance() throws {
+        let app = launch(scenario: "loaded")
+        element("appearance.toggle", in: app).hover()
+        XCTAssertTrue(app.descendants(matching: .helpTag).firstMatch.waitForExistence(timeout: 5))
+        try audit(app)
+    }
+
     @MainActor private func launch(scenario: String) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["SHIMU_UI_TEST_SCENARIO"] = scenario
@@ -51,6 +58,10 @@ nonisolated final class ShimuAccessibilityUITests: XCTestCase {
     }
 
     @MainActor private func audit(_ app: XCUIApplication) throws {
+        // A pointer left over a control can expose an unlabeled macOS HelpTag.
+        // Audit the base interface after dismissing it, without filtering audit issues.
+        app.staticTexts["wallpaper.library.title"].hover()
+        XCTAssertTrue(app.descendants(matching: .helpTag).firstMatch.waitForNonExistence(timeout: 5))
         let hostContentGroup = app.windows["时幕 UI 测试"].groups.firstMatch
         try app.performAccessibilityAudit { issue in
             // Exempt only known macOS host wrappers and Touch Bar mirrors.

@@ -23,7 +23,21 @@ rtk plutil -p /tmp/ShimuRuntimeSigned/Build/Products/Debug/Shimu.app/Contents/In
 
 本机 ad-hoc 签名 build 只可证明本机运行能力，不等于 Developer ID、公证、Gatekeeper 或公开分发已经通过。
 
-## 组合移除 S1（2026-10-26）
+## 当前状态：组合移除 S2 完成（2026-10-26）
+
+组合运行代码已完整移除：删除 26 个组合模型／服务文件、4 个专属测试文件及 AppModel 的组合状态、注入和方法。保留现有全局忙状态、快速选择合并、授权、排序、独立外观及 Space 同步；共享服务、配置、Info.plist 和 entitlements 与规划基线无差异。旧 desktop-scenes.json 不再被读取或写入，没有新增清理或迁移代码；未对真实用户旧文件做前后校验。
+
+验证结果：
+
+- 全量剩余单元测试 118 项通过，0 失败／跳过：`/tmp/Shimu-RemoveScenes-S2-Unit.xcresult`。已逐项回读计划指定的 7 个关键 AppModel 用例为 Passed。
+- UI 首轮 8 项通过、2 项失败：`/tmp/Shimu-RemoveScenes-S2-UI.xcresult`。失败是鼠标停留触发的 macOS HelpTag 无描述，日志显示两次均为同一位置的 HelpTag，非组合数据或界面标签缺失。
+- 新增主动悬停外观按钮的回归用例，修复前实测失败于相同问题：`/tmp/Shimu-RemoveScenes-S2-Hover-Red.xcresult`。
+- 审计前把鼠标移到静态“壁纸库”标题并等待 HelpTag 消失，不增加审计豁免。修正后完整 UI 套件 11 项通过（5 项无障碍＋6 项关键流程），0 失败／跳过：`/tmp/Shimu-RemoveScenes-S2-UI-R2.xcresult`。结果包已由 xcresulttool 回读。
+- Debug 测试构建及 Release 构建通过；Release DerivedData：`/tmp/Shimu-RemoveScenes-S2-Release`。生产源码无组合符号或文案，Release 可执行文件未检出组合类型／文件名或 Debug fixture 字符串。
+- SwiftUI Pro 完成审计并复审这轮优化：`ShimuUITests/ShimuAccessibilityUITests.swift` 原先直接审计、依赖上个用例遗留的鼠标位置；现在建立无提示气泡的明确前置状态，并用正向气泡出现断言和完整审计覆盖回归。全仓库仅一个 performAccessibilityAudit 入口，所有场景均通过该入口。本步范围内无剩余阻断项。
+- 未执行模拟器目视、真实 Mac 人工验收、安装替换、公证或发布。无签名 Release 产物仅用于编译验证。
+
+## 组合移除 S1 阶段记录（2026-10-26）
 
 组合入口、页签、列表和编辑界面已移除，直接展示壁纸库。组合后端暂时保留且无生产 UI 调用，S2 将清理；已有组合文件不删除。下方 2026-08-28 内容仅是历史证据，当前验收以“首次启动与菜单栏”之后的检查项为准。
 

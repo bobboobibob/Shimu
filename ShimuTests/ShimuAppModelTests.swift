@@ -5,6 +5,78 @@ import Testing
 @Suite("时幕根状态")
 @MainActor
 struct ShimuAppModelTests {
+    @Test("主动切换外观立即应用绑定壁纸")
+    func appliesBoundWallpaperAfterManualAppearanceChange() async {
+        // Given
+        let context = followTestContext(binding: .fixture(darkFileName: "follow.jpg"))
+        await context.model.restoreWallpaperLibraryIfNeeded()
+
+        // When
+        await context.model.requestAppearanceChange(.dark)
+
+        // Then
+        #expect(context.appearance.setModeCalls == [.dark])
+        #expect(context.applier.applyCalls == [context.item.url])
+        #expect(context.model.selectedWallpaperURL == context.item.url)
+    }
+
+    @Test("主动切换外观没有绑定时只切外观")
+    func changesOnlyAppearanceWithoutBinding() async {
+        // Given
+        let context = followTestContext()
+        await context.model.restoreWallpaperLibraryIfNeeded()
+
+        // When
+        await context.model.requestAppearanceChange(.dark)
+
+        // Then
+        #expect(context.model.systemAppearanceMode == .dark)
+        #expect(context.applier.applyCalls.isEmpty)
+    }
+
+    @Test("主动切换外观失败时不应用壁纸")
+    func skipsWallpaperWhenAppearanceWriteFails() async {
+        // Given
+        let context = followTestContext(binding: .fixture(darkFileName: "follow.jpg"))
+        context.appearance.setModeErrorToThrow = .permissionDenied
+        await context.model.restoreWallpaperLibraryIfNeeded()
+
+        // When
+        await context.model.requestAppearanceChange(.dark)
+
+        // Then
+        #expect(context.applier.applyCalls.isEmpty)
+        #expect(context.model.appearanceError == .permissionDenied)
+        #expect(context.model.failedAppearanceMode == .dark)
+    }
+
+    @Test("主动切换后的壁纸写入失败时提示一次")
+    func presentsManualAppearanceWallpaperFailure() async {
+        // Given
+        let context = followTestContext(binding: .fixture(darkFileName: "follow.jpg"))
+        let gate = AsyncGate()
+        context.applier.applyHandler = { _ in
+            await gate.wait()
+            return .synchronizationPreparationFailed
+        }
+        await context.model.restoreWallpaperLibraryIfNeeded()
+
+        // When
+        let change = Task { await context.model.requestAppearanceChange(.dark) }
+        await gate.waitUntilOccupied()
+        context.observer.simulateChange(to: .dark)
+        await gate.open()
+        await change.value
+        context.observer.simulateChange(to: .dark)
+        await context.model.waitForAppearanceFollow()
+
+        // Then
+        #expect(context.applier.applyCalls == [context.item.url])
+        #expect(context.model.isPresentingError)
+        #expect(context.model.presentedError == .synchronizationPreparationFailed)
+        #expect(context.model.automaticFollowFailure == nil)
+    }
+
     @Test("系统变为深色时应用对应壁纸")
     func followsDarkAppearance() async {
         // Given
@@ -190,7 +262,8 @@ struct ShimuAppModelTests {
         item: WallpaperItem,
         library: WallpaperLibraryLoadingSpyingStub,
         applier: DesktopWallpaperApplyingSpyingStub,
-        observer: SystemAppearanceObservingSpyingStub
+        observer: SystemAppearanceObservingSpyingStub,
+        appearance: SystemAppearanceServicingSpyingStub
     ) {
         let item = WallpaperItem.fixture(url: URL(fileURLWithPath: "/tmp/Wallpapers/follow.jpg"))
         let library = WallpaperLibraryLoadingSpyingStub()
@@ -200,11 +273,14 @@ struct ShimuAppModelTests {
         let observer = SystemAppearanceObservingSpyingStub()
         let appearance = SystemAppearanceServicingSpyingStub()
         appearance.currentModeToReturn = .light
+        let explanationStore = AppearanceAutomationExplanationStoringSpyingStub()
+        explanationStore.hasExplained = true
         let model = ShimuAppModel(
             wallpaperApplier: applier,
             resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
             wallpaperLibrary: library,
             systemAppearance: appearance,
+            appearanceExplanationStore: explanationStore,
             appearanceObserver: observer,
             isAppearanceFollowEnabled: { isEnabled },
             selectedWallpaperURL: alreadySelected ? item.url : nil
@@ -212,7 +288,7 @@ struct ShimuAppModelTests {
         if started {
             model.startAppearanceFollowing()
         }
-        return (model, item, library, applier, observer)
+        return (model, item, library, applier, observer, appearance)
     }
 
     @Test("图库加载后读入绑定")

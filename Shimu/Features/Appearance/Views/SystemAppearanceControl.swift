@@ -3,6 +3,8 @@ import SwiftUI
 struct SystemAppearanceControl: View {
     @Environment(ShimuAppModel.self) private var appModel
     @Environment(\.openURL) private var openURL
+    @AppStorage(WallpaperAppearanceFollowPreference.key)
+    private var isAppearanceFollowEnabled = WallpaperAppearanceFollowPreference.defaultValue
 
     private static let wallpaperSettingsURL = URL(
         string: "x-apple.systempreferences:com.apple.Wallpaper-Settings.extension"
@@ -68,7 +70,9 @@ struct SystemAppearanceControl: View {
 
     private var appearanceToggleHint: String {
         guard let targetMode else { return "正在读取当前系统外观" }
-        return "切换为\(targetMode.title)模式"
+        return isAppearanceFollowEnabled && appModel.canApplyBoundWallpaper(for: targetMode)
+            ? "切换为\(targetMode.title)模式并应用对应壁纸"
+            : "切换为\(targetMode.title)模式"
     }
 
     private func toggleAppearance() {

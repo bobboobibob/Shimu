@@ -55,7 +55,7 @@ final class ShimuAppModel {
     @ObservationIgnored private var hasRestoredWallpaperLibrary = false
     @ObservationIgnored private var wallpaperLibraryRequestID = 0
     @ObservationIgnored private var pendingWallpaperRequest: WallpaperRequest?
-    @ObservationIgnored private var lastObservedAppearanceMode: SystemAppearanceMode?
+    @ObservationIgnored private var lastHandledAppearanceMode: SystemAppearanceMode?
     @ObservationIgnored private var appearanceFollowTask: Task<Void, Never>?
 
     private enum WallpaperRequest {
@@ -330,8 +330,8 @@ final class ShimuAppModel {
 
     func startAppearanceFollowing() {
         appearanceObserver?.start { [weak self] mode in
-            guard let self, mode != self.lastObservedAppearanceMode else { return }
-            self.lastObservedAppearanceMode = mode
+            guard let self, mode != self.lastHandledAppearanceMode else { return }
+            self.lastHandledAppearanceMode = mode
             self.systemAppearanceMode = mode
             self.appearanceError = nil
             self.failedAppearanceMode = nil
@@ -353,6 +353,10 @@ final class ShimuAppModel {
               case .loaded(_, let items) = wallpaperLibraryState,
               let fileName = appearanceBindings.fileName(for: mode) else { return nil }
         return items.first(where: { $0.displayName == fileName })?.url
+    }
+
+    func canApplyBoundWallpaper(for mode: SystemAppearanceMode) -> Bool {
+        boundWallpaperURL(for: mode) != nil
     }
 
     func dismissAutomaticFollowFailure() {
@@ -423,9 +427,12 @@ final class ShimuAppModel {
         await Task.yield()
         do {
             try systemAppearance.setMode(mode)
+            // The menu action owns this wallpaper write, including any failure it presents.
+            lastHandledAppearanceMode = mode
             systemAppearanceMode = mode
             failedAppearanceMode = nil
             appearanceAnnouncer?.announce(mode)
+            await applyBoundWallpaper(for: mode, isUserInitiated: true)
         } catch {
             appearanceError = mappedAppearanceError(error)
             failedAppearanceMode = mode

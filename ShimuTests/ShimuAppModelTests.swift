@@ -5,6 +5,132 @@ import Testing
 @Suite("时幕根状态")
 @MainActor
 struct ShimuAppModelTests {
+    @Test("图库加载后读入绑定")
+    func loadsWallpaperAppearanceBinding() async {
+        // Given
+        let context = bindingTestContext(binding: .fixture(lightFileName: "binding.jpg"))
+
+        // When
+        await context.model.restoreWallpaperLibraryIfNeeded()
+
+        // Then
+        #expect(context.model.appearanceBindings == context.library.appearanceBindingToReturn)
+    }
+
+    @Test("失去文件夹权限后清除内存绑定")
+    func clearsBindingsOnPermissionLoss() async {
+        // Given
+        let context = bindingTestContext(binding: .fixture(lightFileName: "binding.jpg"))
+        await context.model.restoreWallpaperLibraryIfNeeded()
+        context.library.restoreResultToReturn = .permissionLost(folderName: "Wallpapers")
+
+        // When
+        await context.model.refreshWallpaperLibrary()
+
+        // Then
+        #expect(context.model.appearanceBindings == .empty)
+    }
+
+    @Test("设置绑定同时更新内存和存储")
+    func persistsWallpaperAppearanceBinding() async {
+        // Given
+        let context = bindingTestContext()
+        await context.model.restoreWallpaperLibraryIfNeeded()
+
+        // When
+        context.model.bindWallpaper(context.item, to: .light)
+
+        // Then
+        #expect(context.model.appearanceBindings.lightFileName == context.item.displayName)
+        #expect(context.library.persistedAppearanceBindings == [context.model.appearanceBindings])
+    }
+
+    @Test("拒绝绑定图库以外的壁纸")
+    func rejectsBindingOutsideLibrary() async {
+        // Given
+        let context = bindingTestContext()
+        await context.model.restoreWallpaperLibraryIfNeeded()
+        let outside = WallpaperItem.fixture(url: URL(fileURLWithPath: "/tmp/Other/binding.jpg"))
+
+        // When
+        context.model.bindWallpaper(outside, to: .light)
+
+        // Then
+        #expect(context.model.appearanceBindings == .empty)
+        #expect(context.library.persistedAppearanceBindings.isEmpty)
+    }
+
+    @Test("壁纸应用过程中拒绝修改绑定")
+    func rejectsBindingDuringWallpaperWrite() async {
+        // Given
+        let context = bindingTestContext()
+        let gate = AsyncGate()
+        context.applier.applyHandler = { _ in
+            await gate.wait()
+            return .success
+        }
+        await context.model.restoreWallpaperLibraryIfNeeded()
+        let write = Task { await context.model.applyWallpaper(at: context.item.url) }
+        await gate.waitUntilOccupied()
+
+        // When
+        context.model.bindWallpaper(context.item, to: .light)
+        await gate.open()
+        await write.value
+
+        // Then
+        #expect(context.model.appearanceBindings == .empty)
+        #expect(context.library.persistedAppearanceBindings.isEmpty)
+    }
+
+    @Test("取消一种外观不影响另一种绑定")
+    func clearsOnlyOneAppearanceBinding() async {
+        // Given
+        let context = bindingTestContext(binding: .fixture(lightFileName: "binding.jpg", darkFileName: "night.jpg"))
+        await context.model.restoreWallpaperLibraryIfNeeded()
+
+        // When
+        context.model.clearAppearanceBinding(for: .light)
+
+        // Then
+        #expect(context.model.appearanceBindings == .fixture(darkFileName: "night.jpg"))
+        #expect(context.library.persistedAppearanceBindings == [context.model.appearanceBindings])
+    }
+
+    @Test("一张卡片可同时查询到两种外观")
+    func reportsBothBoundModes() async {
+        // Given
+        let context = bindingTestContext(binding: .fixture(lightFileName: "binding.jpg", darkFileName: "binding.jpg"))
+        await context.model.restoreWallpaperLibraryIfNeeded()
+
+        // When
+        let modes = context.model.boundModes(for: context.item)
+
+        // Then
+        #expect(modes == [.light, .dark])
+    }
+
+    private func bindingTestContext(
+        binding: WallpaperAppearanceBinding = .empty
+    ) -> (
+        model: ShimuAppModel,
+        item: WallpaperItem,
+        library: WallpaperLibraryLoadingSpyingStub,
+        applier: DesktopWallpaperApplyingSpyingStub
+    ) {
+        let item = WallpaperItem.fixture(url: URL(fileURLWithPath: "/tmp/Wallpapers/binding.jpg"))
+        let library = WallpaperLibraryLoadingSpyingStub()
+        library.restoreResultToReturn = .loaded(folderName: "Wallpapers", items: [item])
+        library.appearanceBindingToReturn = binding
+        let applier = DesktopWallpaperApplyingSpyingStub()
+        let model = ShimuAppModel(
+            wallpaperApplier: applier,
+            resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
+            wallpaperLibrary: library
+        )
+        return (model, item, library, applier)
+    }
+
     @Test("成功应用后保存选择并配对资源访问")
     func recordsSuccessfulApplication() async {
         // Given

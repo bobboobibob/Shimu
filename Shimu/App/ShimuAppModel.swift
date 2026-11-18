@@ -8,6 +8,7 @@ final class ShimuAppModel {
     private(set) var selectedWallpaperURL: URL?
     private(set) var isApplyingWallpaper = false
     private(set) var wallpaperLibraryState: WallpaperLibraryState = .noFolder
+    private(set) var appearanceBindings: WallpaperAppearanceBinding = .empty
     private(set) var systemAppearanceMode: SystemAppearanceMode?
     private(set) var appearanceError: SystemAppearanceError?
     private(set) var pendingAppearanceMode: SystemAppearanceMode?
@@ -86,7 +87,8 @@ final class ShimuAppModel {
             bookmarkClient: LiveWallpaperFolderBookmarkClient(),
             resourceAccess: resourceAccess,
             enumerator: LiveWallpaperFileEnumerator(),
-            orderStore: wallpaperOrderStore
+            orderStore: wallpaperOrderStore,
+            bindingStore: WallpaperAppearanceBindingStore()
         )
         let baseWallpaperApplier = DesktopWallpaperService(client: LiveDesktopWallpaperClient())
         let wallpaperApplier = SpaceSynchronizedDesktopWallpaperService(
@@ -228,6 +230,34 @@ final class ShimuAppModel {
         wallpaperLibrary.persistOrder(reorderedItems)
     }
 
+    func bindWallpaper(_ item: WallpaperItem, to mode: SystemAppearanceMode) {
+        guard !isGlobalSystemWriteInProgress,
+              case .loaded(_, let items) = wallpaperLibraryState,
+              items.contains(where: { $0.id == item.id }) else { return }
+
+        updateAppearanceBinding(item.displayName, for: mode)
+    }
+
+    func clearAppearanceBinding(for mode: SystemAppearanceMode) {
+        guard !isGlobalSystemWriteInProgress else { return }
+        switch wallpaperLibraryState {
+        case .loaded, .empty:
+            updateAppearanceBinding(nil, for: mode)
+        default:
+            return
+        }
+    }
+
+    func boundModes(for item: WallpaperItem) -> Set<SystemAppearanceMode> {
+        appearanceBindings.modes(boundTo: item.displayName)
+    }
+
+    private func updateAppearanceBinding(_ fileName: String?, for mode: SystemAppearanceMode) {
+        guard appearanceBindings.fileName(for: mode) != fileName else { return }
+        appearanceBindings.setFileName(fileName, for: mode)
+        wallpaperLibrary?.persistAppearanceBinding(appearanceBindings)
+    }
+
     private func beginWallpaperLibraryRequest() -> Int {
         wallpaperLibraryRequestID += 1
         wallpaperLibraryState = .loading
@@ -240,6 +270,12 @@ final class ShimuAppModel {
     ) {
         guard requestID == wallpaperLibraryRequestID else { return }
         wallpaperLibraryState = state
+        switch state {
+        case .loaded, .empty:
+            appearanceBindings = wallpaperLibrary?.loadAppearanceBinding() ?? .empty
+        default:
+            appearanceBindings = .empty
+        }
     }
 
     func refreshSystemAppearance() async {
@@ -349,6 +385,10 @@ final class ShimuAppModel {
             model.wallpaperLibraryState = .noFolder
         case "appearanceExplanation":
             model.wallpaperLibraryState = .loaded(folderName: "测试壁纸", items: [item])
+        case "appearanceBinding":
+            library.appearanceBindingToReturn = .fixture(lightFileName: item.displayName)
+            model.wallpaperLibraryState = .loaded(folderName: "测试壁纸", items: [item])
+            model.appearanceBindings = library.appearanceBindingToReturn
         case "permissionDenied":
             model.wallpaperLibraryState = .loaded(folderName: "测试壁纸", items: [item])
             appearance.currentModeErrorToThrow = .permissionDenied

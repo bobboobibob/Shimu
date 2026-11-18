@@ -7,6 +7,7 @@ final class WallpaperLibraryService: WallpaperLibraryLoading {
     private let resourceAccess: any SecurityScopedResourceAccessing
     private let enumerator: any WallpaperFileEnumerating
     private let orderStore: any WallpaperOrderStoring
+    private let bindingStore: any WallpaperAppearanceBindingStoring
 
     private var activeFolderURL: URL?
     private var activeItemIDs: Set<WallpaperItem.ID> = []
@@ -18,13 +19,15 @@ final class WallpaperLibraryService: WallpaperLibraryLoading {
         bookmarkClient: any WallpaperFolderBookmarking,
         resourceAccess: any SecurityScopedResourceAccessing,
         enumerator: any WallpaperFileEnumerating,
-        orderStore: any WallpaperOrderStoring
+        orderStore: any WallpaperOrderStoring,
+        bindingStore: any WallpaperAppearanceBindingStoring = WallpaperAppearanceBindingStore()
     ) {
         self.bookmarkStore = bookmarkStore
         self.bookmarkClient = bookmarkClient
         self.resourceAccess = resourceAccess
         self.enumerator = enumerator
         self.orderStore = orderStore
+        self.bindingStore = bindingStore
     }
 
     func restoreFolder() async -> WallpaperLibraryState {
@@ -65,6 +68,16 @@ final class WallpaperLibraryService: WallpaperLibraryLoading {
         }
 
         orderStore.saveOrder(items.map(\.displayName), for: activeFolderURL)
+    }
+
+    func loadAppearanceBinding() -> WallpaperAppearanceBinding {
+        guard let activeFolderURL else { return .empty }
+        return bindingStore.loadBinding(for: activeFolderURL)
+    }
+
+    func persistAppearanceBinding(_ binding: WallpaperAppearanceBinding) {
+        guard let activeFolderURL else { return }
+        bindingStore.saveBinding(binding, for: activeFolderURL)
     }
 
     isolated deinit {

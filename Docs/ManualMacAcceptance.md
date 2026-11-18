@@ -23,7 +23,37 @@ rtk plutil -p /tmp/ShimuRuntimeSigned/Build/Products/Debug/Shimu.app/Contents/In
 
 本机 ad-hoc 签名 build 只可证明本机运行能力，不等于 Developer ID、公证、Gatekeeper 或公开分发已经通过。
 
-## 当前状态：组合移除 S2 完成（2026-10-26）
+## 当前状态：壁纸随系统外观切换（2026-11-18）
+
+S1–S7 已实现。时幕可以为当前图库中的图片分别绑定浅色和深色，随系统外观变化应用对应图片，并在启动恢复图库后核对一次。菜单栏外观按钮主动执行同样的壁纸应用。自动跟随默认开启，可在时幕设置关闭。
+
+- S7 最终源码的 152 项单元测试和 12 项 UI 测试（6 项无障碍审计、6 项关键流程）通过，均为 0 失败、0 跳过。结果包已回读：`/tmp/ShimuFollow-S7/Unit-Labeled.xcresult`、`/tmp/ShimuFollow-S7/UI-Labeled.xcresult`。
+- S4 签名真机探针收到 Boo 手动切换产生的浅色和深色回调，同一外观各收到两次。调试打印已从源码移除；日志保留在 `/tmp/ShimuFollow-S4Probe/appearance.log`。S5/S6 单测覆盖重复通知、当前壁纸已匹配和菜单栏主动应用的单次写入。
+- 在本机 macOS 27.2，签名 UI 探针点击时幕设置按钮，验证系统设置从「通用」进入「外观」；设置窗口宽 420 点，说明在内容范围内，开关暴露名称与值。结果包：`/tmp/ShimuFollow-S7Probe/Settings-Labeled.xcresult`。这是界面布局、可访问树与跳转检查；实际 VoiceOver 播报、键盘顺序和桌面壁纸效果仍需人工验收。
+- 最终 Debug 和 Release 编译已完成。无签名 Release 位于 `/tmp/ShimuFollow-Release/Build/Products/Release/Shimu.app`；本机签名验收入口为 `/tmp/ShimuFollow-RuntimeSigned/Build/Products/Debug/Shimu.app`。按 Boo 最新要求，停止自动化测试；S8 未启动独立的单元或 UI 全量复跑。
+- 验收版签名 Identifier 为 `com.alcolife.shimu`，通过严格验签；`LSUIElement=true`。签名权限与变更前的同类 Debug 构建逐项一致，包含 Xcode 原有的 `get-task-allow`；项目权限文件未变，Apple Events 例外仍只有 `com.apple.systemevents`。
+- 尚未由用户确认：真实图库双绑定与角标、系统切换后实际换壁纸、启动对账、按钮是否有二次闪动、跟随开关在真实桌面的效果、Space 同步、系统自动时段以及 VoiceOver／Tab。未做公证、安装替换或发布。
+
+新增 10 个文件：
+
+- 数据与存储：`Shimu/Features/Wallpaper/Models/WallpaperAppearanceBinding.swift`、`Shimu/Features/Wallpaper/Models/WallpaperAppearanceFollowPreference.swift`、`Shimu/Features/Wallpaper/Services/WallpaperAppearanceBindingStoring.swift`、`Shimu/Features/Wallpaper/Services/WallpaperAppearanceBindingStore.swift`、`Shimu/Features/Wallpaper/Services/WallpaperAppearanceBindingStoringSpyingStub.swift`。
+- 观察服务：`Shimu/Features/Appearance/Services/SystemAppearanceObserving.swift`、`Shimu/Features/Appearance/Services/LiveSystemAppearanceObserver.swift`、`Shimu/Features/Appearance/Services/SystemAppearanceObservingSpyingStub.swift`。
+- 单元测试：`ShimuTests/WallpaperAppearanceBindingStoreTests.swift`、`ShimuTests/LiveSystemAppearanceObserverTests.swift`。
+
+## 壁纸绑定与外观跟随人工验收
+
+- [ ] 在壁纸库右键两张不同图片，分别绑定浅色和深色。两卡右上角出现太阳、月亮；同一张图同时绑定时显示半圆，且不遮挡左下选中角标。再次右键可取消绑定。
+- [ ] 在「系统设置 → 外观」手动切到深色，等待 1～2 秒，看到绑定的深色壁纸；切回浅色，壁纸切回对应图片。
+- [ ] 点时幕菜单栏的外观按钮一次；外观与壁纸一起更换，桌面不发生第二次闪动。
+- [ ] 完全退出时幕，改变系统外观，再启动时幕；不开菜单栏面板也能恢复为对应的壁纸。
+- [ ] 在时幕设置关闭「系统外观变化时自动切换壁纸」，改变系统外观时壁纸不动；重新开启后，下一次系统外观变化恢复跟随。
+- [ ] 用时幕换壁纸后，不打开系统壁纸设置，也不碰「在所有空间中显示」，直接切换到另一个普通桌面 Space。记录该桌面进入后是否换成同一张壁纸。**结论：待 Boo 验收。** 若未跟随，作为原有 Space 同步问题另行记录。
+- [ ] 将 macOS 外观设为「自动」，在下一轮浅／深切换时确认无需打开时幕或手动换壁纸。
+- [ ] 开启 macOS 键盘导航，使用 Tab 遍历设置的开关和按钮。VoiceOver 能读出绑定状态、使用与右键一致的绑定和取消操作，并在目标无可用绑定时不读出「应用对应壁纸」。
+
+绑定仅适用于已授权壁纸文件夹内的图片；临时选单张图片不会建立绑定。图库不可用或绑定图片已移走时后台静默跳过。系统「自动」须由用户开启。系统外观与壁纸是两次写入，中间可见短暂过渡；一键验收看的是壁纸是否只更换一次。Space 同步在进入其他 Space 时执行。
+
+## 历史记录：组合移除 S2 完成（2026-10-26）
 
 组合运行代码已完整移除：删除 26 个组合模型／服务文件、4 个专属测试文件及 AppModel 的组合状态、注入和方法。保留现有全局忙状态、快速选择合并、授权、排序、独立外观及 Space 同步；共享服务、配置、Info.plist 和 entitlements 与规划基线无差异。旧 desktop-scenes.json 不再被读取或写入，没有新增清理或迁移代码；未对真实用户旧文件做前后校验。
 

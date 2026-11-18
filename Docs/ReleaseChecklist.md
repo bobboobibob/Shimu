@@ -13,19 +13,27 @@
 
 ```bash
 rtk git status --short --branch
-rtk xcodebuild -project Shimu.xcodeproj -scheme Shimu -destination 'platform=macOS' -derivedDataPath /tmp/ShimuDerivedData-Step5 CODE_SIGNING_ALLOWED=NO build
-rtk xcodebuild -project Shimu.xcodeproj -scheme Shimu -destination 'platform=macOS' -derivedDataPath /tmp/ShimuDerivedData-Step5 -only-testing:ShimuTests CODE_SIGNING_ALLOWED=NO test
-rtk xcodebuild -project Shimu.xcodeproj -scheme Shimu -destination 'platform=macOS' -derivedDataPath /tmp/ShimuDerivedData-Step5 -only-testing:ShimuUITests test
-rtk xcodebuild -project Shimu.xcodeproj -scheme Shimu -configuration Release -destination 'platform=macOS' -derivedDataPath /tmp/ShimuDerivedData-Release CODE_SIGNING_ALLOWED=NO build
+rtk xcodebuild -project Shimu.xcodeproj -scheme Shimu -destination 'platform=macOS,arch=arm64' -derivedDataPath /tmp/ShimuFollow-Final CODE_SIGNING_ALLOWED=NO build
+rtk xcodebuild -project Shimu.xcodeproj -scheme Shimu -destination 'platform=macOS,arch=arm64' -derivedDataPath /tmp/ShimuFollow-Final -only-testing:ShimuTests -resultBundlePath /tmp/ShimuFollow-Final/Unit.xcresult CODE_SIGNING_ALLOWED=NO test
+rtk xcodebuild -project Shimu.xcodeproj -scheme Shimu -destination 'platform=macOS,arch=arm64' -derivedDataPath /tmp/ShimuFollow-Final -only-testing:ShimuUITests -resultBundlePath /tmp/ShimuFollow-Final/UI.xcresult test
+rtk xcodebuild -project Shimu.xcodeproj -scheme Shimu -configuration Release -destination 'platform=macOS,arch=arm64' -derivedDataPath /tmp/ShimuFollow-Release CODE_SIGNING_ALLOWED=NO build
 ```
 
-所有命令必须成功；测试结果必须通过 `xcresulttool get test-results summary` 回读，不能只根据退出码宣称通过。
+发布回归时，所有命令必须成功；测试结果必须通过 `rtk xcrun xcresulttool get test-results summary --path <结果包路径>` 回读，不能只根据退出码宣称通过。重复运行时使用新的结果包路径。
 
-`/tmp/ShimuDerivedData-Step5`、`/tmp/ShimuDerivedData-Release` 及其他 `/tmp` DerivedData 中由上述无签名命令生成的 App 都是临时测试产物。真实 Mac 功能验收必须重新执行不带 `CODE_SIGNING_ALLOWED=NO` 的正常签名 build，并先按《时幕真实 Mac 人工验收》的“验收构建前置检查”回读签名和 entitlement。
+`/tmp/ShimuFollow-Final`、`/tmp/ShimuFollow-Release` 及其他 `/tmp` DerivedData 中由上述无签名命令生成的 App 都是临时测试产物。真实 Mac 功能验收必须使用独立的正常签名 build，并先按《时幕真实 Mac 人工验收》的“验收构建前置检查”回读签名和 entitlement。
 
 macOS UI 测试还必须真实运行，只有 `build-for-testing` 成功不等于 XCUITest 通过。如果当前 Xcode 持续报告 `DebuggerVersionStore` 或 `no debugger version`，停止 UI 测试并修复／重装对应 Xcode 或 LLDB 组件后重跑；不得把“UI 测试已编译”写成“无障碍审计已通过”。
 
-### 当前状态：组合移除 S2 完成（2026-10-26）
+### 当前状态：壁纸随系统外观切换（2026-11-18）
+
+- 最终源码最近一次完整回归（S7）：152 项单元测试、12 项 UI 测试通过，均为 0 失败、0 跳过。结果包已由 `xcresulttool` 回读：`/tmp/ShimuFollow-S7/Unit-Labeled.xcresult`、`/tmp/ShimuFollow-S7/UI-Labeled.xcresult`。
+- S8 的 Debug 与 Release 构建已通过。按 Boo 最新要求停止自动化，不重复运行 S8 全量单测和 UI 测试。若以后补跑，先跑上方命令中的 `ShimuTests`；`ShimuUITests` 会主动控制鼠标与窗口，留到 Mac 空闲时运行。
+- 无签名 Release：`/tmp/ShimuFollow-Release/Build/Products/Release/Shimu.app`。签名 Debug 验收产物：`/tmp/ShimuFollow-RuntimeSigned/Build/Products/Debug/Shimu.app`；严格验签通过，Identifier、`LSUIElement` 和 Debug 权限均与基线一致，只用于本机验收。
+- S4 在本机实测收到浅／深系统外观 KVO；签名 UI 探针已验证设置窗口宽度及真实系统外观页跳转。人工清单与 Space 结果见[真实 Mac 人工验收](ManualMacAcceptance.md#壁纸绑定与外观跟随人工验收)；目前 Space 结论待确认。
+- Xcode 27.2 构建仍有基线已出现的 AppIntents 元数据提示。UI 会话也记录了无调试器版本的诊断，但实际启动并执行测试；以上通过数取自结果包。未做 Developer ID 签名、公证、Gatekeeper 或分发。
+
+### 历史记录：组合移除 S2 完成（2026-10-26）
 
 组合运行代码已完整移除：删除 26 个组合模型／服务文件、4 个专属测试文件及 AppModel 的组合状态、注入和方法。保留现有全局忙状态、快速选择合并、授权、排序、独立外观及 Space 同步；共享服务、配置、Info.plist 和 entitlements 与规划基线无差异。旧 desktop-scenes.json 不再被读取或写入，没有新增清理或迁移代码；未对真实用户旧文件做前后校验。
 
@@ -125,6 +133,7 @@ rtk ditto -c -k --keepParent /tmp/ShimuExport/Shimu.app /tmp/Shimu-stapled.zip
 
 - 在另一台未安装 Xcode 的真实 Mac 解压并首次启动。
 - 验证 Gatekeeper、文件夹选择、Automation 授权、壁纸、独立外观切换及 Space 同步；确认组合入口已移除。
+- 按人工验收文档检查绑定设置和角标、外部切换外观后的壁纸、重启对账、菜单栏单次写入、自动跟随开关，以及进入另一桌面 Space 时的壁纸。记录 Space 是否在未操作系统「在所有空间中显示」的情况下跟随。
 - 发现发布阻断时停止分发；保留上一份已验证 ZIP，不覆盖旧发布物。
 - 代码回滚使用 `git revert <commit>`，不 reset、rebase 或 force-push。
 - Git 回滚不会自动恢复用户当前壁纸、外观或本机 `desktop-scenes.json`。

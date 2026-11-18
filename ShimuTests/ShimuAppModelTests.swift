@@ -5,6 +5,216 @@ import Testing
 @Suite("时幕根状态")
 @MainActor
 struct ShimuAppModelTests {
+    @Test("系统变为深色时应用对应壁纸")
+    func followsDarkAppearance() async {
+        // Given
+        let context = followTestContext(binding: .fixture(darkFileName: "follow.jpg"))
+
+        // When
+        await context.model.restoreWallpaperLibraryIfNeeded()
+        context.observer.simulateChange(to: .dark)
+        await context.model.waitForAppearanceFollow()
+
+        // Then
+        #expect(context.applier.applyCalls == [context.item.url])
+        #expect(context.model.selectedWallpaperURL == context.item.url)
+    }
+
+    @Test("没有对应绑定时不更换壁纸")
+    func ignoresAppearanceWithoutBinding() async {
+        // Given
+        let context = followTestContext()
+
+        // When
+        await context.model.restoreWallpaperLibraryIfNeeded()
+        context.observer.simulateChange(to: .dark)
+        await context.model.waitForAppearanceFollow()
+
+        // Then
+        #expect(context.applier.applyCalls.isEmpty)
+    }
+
+    @Test("绑定文件已移走时不更换壁纸")
+    func ignoresMissingBoundWallpaper() async {
+        // Given
+        let context = followTestContext(binding: .fixture(darkFileName: "missing.jpg"))
+
+        // When
+        await context.model.restoreWallpaperLibraryIfNeeded()
+        context.observer.simulateChange(to: .dark)
+        await context.model.waitForAppearanceFollow()
+
+        // Then
+        #expect(context.applier.applyCalls.isEmpty)
+        #expect(context.model.appearanceBindings.darkFileName == "missing.jpg")
+    }
+
+    @Test("当前壁纸已匹配时不重复写入")
+    func skipsAlreadySelectedBoundWallpaper() async {
+        // Given
+        let context = followTestContext(
+            binding: .fixture(darkFileName: "follow.jpg"),
+            alreadySelected: true
+        )
+
+        // When
+        await context.model.restoreWallpaperLibraryIfNeeded()
+        context.observer.simulateChange(to: .dark)
+        await context.model.waitForAppearanceFollow()
+
+        // Then
+        #expect(context.applier.applyCalls.isEmpty)
+    }
+
+    @Test("关闭自动跟随后仍读取外观但不更换壁纸")
+    func honorsAppearanceFollowPreference() async {
+        // Given
+        let context = followTestContext(
+            binding: .fixture(darkFileName: "follow.jpg"),
+            isEnabled: false
+        )
+
+        // When
+        await context.model.restoreWallpaperLibraryIfNeeded()
+        context.observer.simulateChange(to: .dark)
+        await context.model.waitForAppearanceFollow()
+
+        // Then
+        #expect(context.applier.applyCalls.isEmpty)
+        #expect(context.model.systemAppearanceMode == .dark)
+    }
+
+    @Test("无图库时静默跳过")
+    func ignoresFollowWithoutLibrary() async {
+        // Given
+        let context = followTestContext(binding: .fixture(darkFileName: "follow.jpg"))
+        context.library.restoreResultToReturn = .noFolder
+
+        // When
+        await context.model.restoreWallpaperLibraryIfNeeded()
+        context.observer.simulateChange(to: .dark)
+        await context.model.waitForAppearanceFollow()
+
+        // Then
+        #expect(context.applier.applyCalls.isEmpty)
+        #expect(context.model.automaticFollowFailure == nil)
+        #expect(context.model.presentedError == nil)
+    }
+
+    @Test("后台换壁纸失败不弹出错误")
+    func keepsAutomaticFollowFailureOutOfAlert() async {
+        // Given
+        let context = followTestContext(binding: .fixture(darkFileName: "follow.jpg"))
+        context.applier.resultToReturn = .synchronizationPreparationFailed
+
+        // When
+        await context.model.restoreWallpaperLibraryIfNeeded()
+        context.observer.simulateChange(to: .dark)
+        await context.model.waitForAppearanceFollow()
+
+        // Then
+        #expect(context.model.automaticFollowFailure == .synchronizationPreparationFailed)
+        #expect(context.model.isPresentingError == false)
+    }
+
+    @Test("收到系统外观变化时同步界面状态")
+    func updatesObservedSystemAppearance() async {
+        // Given
+        let context = followTestContext()
+        await context.model.refreshSystemAppearance()
+
+        // When
+        context.observer.simulateChange(to: .dark)
+
+        // Then
+        #expect(context.model.systemAppearanceMode == .dark)
+    }
+
+    @Test("启动恢复图库后对账当前外观")
+    func reconcilesAppearanceOnLibraryRestore() async {
+        // Given
+        let context = followTestContext(binding: .fixture(lightFileName: "follow.jpg"))
+
+        // When
+        await context.model.restoreWallpaperLibraryIfNeeded()
+
+        // Then
+        #expect(context.applier.applyCalls == [context.item.url])
+        #expect(context.model.selectedWallpaperURL == context.item.url)
+    }
+
+    @Test("启动时注册外观观察器")
+    func startsAppearanceObserver() async {
+        // Given
+        let context = followTestContext(started: false)
+
+        // When
+        context.model.startAppearanceFollowing()
+
+        // Then
+        #expect(context.observer.startCallCount == 1)
+    }
+
+    @Test("系统重复通知不会重复应用失败的壁纸")
+    func deduplicatesRepeatedAppearanceCallbacks() async {
+        // Given
+        let context = followTestContext(binding: .fixture(darkFileName: "follow.jpg"))
+        let gate = AsyncGate()
+        context.applier.applyHandler = { _ in
+            await gate.wait()
+            return .synchronizationPreparationFailed
+        }
+        await context.model.restoreWallpaperLibraryIfNeeded()
+        context.observer.simulateChange(to: .dark)
+        await gate.waitUntilOccupied()
+
+        // When
+        context.observer.simulateChange(to: .dark)
+        await gate.open()
+        await context.model.waitForAppearanceFollow()
+        context.observer.simulateChange(to: .dark)
+        await context.model.waitForAppearanceFollow()
+
+        // Then
+        #expect(context.applier.applyCalls == [context.item.url])
+        #expect(context.model.isPresentingError == false)
+    }
+
+    private func followTestContext(
+        binding: WallpaperAppearanceBinding = .empty,
+        isEnabled: Bool = true,
+        alreadySelected: Bool = false,
+        started: Bool = true
+    ) -> (
+        model: ShimuAppModel,
+        item: WallpaperItem,
+        library: WallpaperLibraryLoadingSpyingStub,
+        applier: DesktopWallpaperApplyingSpyingStub,
+        observer: SystemAppearanceObservingSpyingStub
+    ) {
+        let item = WallpaperItem.fixture(url: URL(fileURLWithPath: "/tmp/Wallpapers/follow.jpg"))
+        let library = WallpaperLibraryLoadingSpyingStub()
+        library.restoreResultToReturn = .loaded(folderName: "Wallpapers", items: [item])
+        library.appearanceBindingToReturn = binding
+        let applier = DesktopWallpaperApplyingSpyingStub()
+        let observer = SystemAppearanceObservingSpyingStub()
+        let appearance = SystemAppearanceServicingSpyingStub()
+        appearance.currentModeToReturn = .light
+        let model = ShimuAppModel(
+            wallpaperApplier: applier,
+            resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
+            wallpaperLibrary: library,
+            systemAppearance: appearance,
+            appearanceObserver: observer,
+            isAppearanceFollowEnabled: { isEnabled },
+            selectedWallpaperURL: alreadySelected ? item.url : nil
+        )
+        if started {
+            model.startAppearanceFollowing()
+        }
+        return (model, item, library, applier, observer)
+    }
+
     @Test("图库加载后读入绑定")
     func loadsWallpaperAppearanceBinding() async {
         // Given

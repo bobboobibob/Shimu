@@ -9,6 +9,7 @@ final class ShimuAppModel {
     private(set) var isApplyingWallpaper = false
     private(set) var wallpaperLibraryState: WallpaperLibraryState = .noFolder
     private(set) var appearanceBindings: WallpaperAppearanceBinding = .empty
+    private(set) var automaticFollowFailure: WallpaperPresentationError?
     private(set) var systemAppearanceMode: SystemAppearanceMode?
     private(set) var appearanceError: SystemAppearanceError?
     private(set) var pendingAppearanceMode: SystemAppearanceMode?
@@ -49,9 +50,18 @@ final class ShimuAppModel {
     @ObservationIgnored private let systemAppearance: (any SystemAppearanceServicing)?
     @ObservationIgnored private let appearanceExplanationStore: (any AppearanceAutomationExplanationStoring)?
     @ObservationIgnored private let appearanceAnnouncer: (any AppearanceChangeAnnouncing)?
+    @ObservationIgnored private let appearanceObserver: (any SystemAppearanceObserving)?
+    @ObservationIgnored private let isAppearanceFollowEnabled: @MainActor () -> Bool
     @ObservationIgnored private var hasRestoredWallpaperLibrary = false
     @ObservationIgnored private var wallpaperLibraryRequestID = 0
-    @ObservationIgnored private var pendingWallpaperURL: URL?
+    @ObservationIgnored private var pendingWallpaperRequest: WallpaperRequest?
+    @ObservationIgnored private var lastObservedAppearanceMode: SystemAppearanceMode?
+    @ObservationIgnored private var appearanceFollowTask: Task<Void, Never>?
+
+    private enum WallpaperRequest {
+        case manual(URL)
+        case appearance(SystemAppearanceMode, isUserInitiated: Bool)
+    }
 
     init(
         wallpaperApplier: any DesktopWallpaperApplying,
@@ -61,6 +71,10 @@ final class ShimuAppModel {
         systemAppearance: (any SystemAppearanceServicing)? = nil,
         appearanceExplanationStore: (any AppearanceAutomationExplanationStoring)? = nil,
         appearanceAnnouncer: (any AppearanceChangeAnnouncing)? = nil,
+        appearanceObserver: (any SystemAppearanceObserving)? = nil,
+        isAppearanceFollowEnabled: @escaping @MainActor () -> Bool = {
+            WallpaperAppearanceFollowPreference.isEnabled()
+        },
         selectedWallpaperURL: URL? = nil
     ) {
         self.wallpaperApplier = wallpaperApplier
@@ -70,6 +84,8 @@ final class ShimuAppModel {
         self.systemAppearance = systemAppearance
         self.appearanceExplanationStore = appearanceExplanationStore
         self.appearanceAnnouncer = appearanceAnnouncer
+        self.appearanceObserver = appearanceObserver
+        self.isAppearanceFollowEnabled = isAppearanceFollowEnabled
         self.selectedWallpaperURL = selectedWallpaperURL
     }
 
@@ -111,37 +127,65 @@ final class ShimuAppModel {
             thumbnailService: thumbnailService,
             systemAppearance: systemAppearance,
             appearanceExplanationStore: AppearanceAutomationExplanationStore(),
-            appearanceAnnouncer: LiveAppearanceChangeAnnouncer()
+            appearanceAnnouncer: LiveAppearanceChangeAnnouncer(),
+            appearanceObserver: LiveSystemAppearanceObserver()
         )
     }
 
     func applyWallpaper(at url: URL) async {
+        await applyWallpaper(.manual(url))
+    }
+
+    private func applyWallpaper(_ request: WallpaperRequest) async {
         guard !isApplyingWallpaper else {
-            pendingWallpaperURL = url
+            pendingWallpaperRequest = request
             return
         }
 
         isApplyingWallpaper = true
         defer {
             isApplyingWallpaper = false
-            pendingWallpaperURL = nil
+            pendingWallpaperRequest = nil
         }
 
-        var nextURL: URL? = url
-        while let currentURL = nextURL {
-            pendingWallpaperURL = nil
-            await applySingleWallpaper(at: currentURL)
-            nextURL = pendingWallpaperURL
+        var nextRequest: WallpaperRequest? = request
+        while let currentRequest = nextRequest {
+            pendingWallpaperRequest = nil
+            await applyWallpaperRequest(currentRequest)
+            nextRequest = pendingWallpaperRequest
         }
     }
 
-    private func applySingleWallpaper(at url: URL) async {
-        presentedError = nil
+    private func applyWallpaperRequest(_ request: WallpaperRequest) async {
+        let url: URL
+        let isAutomatic: Bool
+        switch request {
+        case .manual(let selectedURL):
+            url = selectedURL
+            isAutomatic = false
+        case .appearance(let mode, let isUserInitiated):
+            // Appearance, preference, and selection can all change while this request is queued.
+            guard mode == systemAppearanceMode,
+                  let boundURL = boundWallpaperURL(for: mode),
+                  boundURL != selectedWallpaperURL?.standardizedFileURL else { return }
+            url = boundURL
+            isAutomatic = !isUserInitiated
+        }
+
+        if !isAutomatic { presentedError = nil }
+        let failure = await applySingleWallpaper(at: url)
+        if isAutomatic {
+            automaticFollowFailure = failure
+        } else if let failure {
+            presentedError = failure
+        }
+    }
+
+    private func applySingleWallpaper(at url: URL) async -> WallpaperPresentationError? {
         await Task.yield()
         let startedAccess = resourceAccess.startAccessing(url)
         guard startedAccess || FileManager.default.isReadableFile(atPath: url.path) else {
-            presentedError = .fileAccessDenied
-            return
+            return .fileAccessDenied
         }
         defer {
             if startedAccess {
@@ -153,8 +197,9 @@ final class ShimuAppModel {
         switch result {
         case .success:
             selectedWallpaperURL = url
+            return nil
         default:
-            presentedError = WallpaperPresentationError(result: result)
+            return WallpaperPresentationError(result: result)
         }
     }
 
@@ -176,6 +221,11 @@ final class ShimuAppModel {
         let requestID = beginWallpaperLibraryRequest()
         let state = await wallpaperLibrary.restoreFolder()
         finishWallpaperLibraryRequest(state, requestID: requestID)
+        guard requestID == wallpaperLibraryRequestID, case .loaded = state else { return }
+        await refreshSystemAppearance()
+        if requestID == wallpaperLibraryRequestID, appearanceError == nil, let mode = systemAppearanceMode {
+            await applyBoundWallpaper(for: mode, isUserInitiated: false)
+        }
     }
 
     func selectWallpaperFolder(at url: URL) async {
@@ -278,6 +328,37 @@ final class ShimuAppModel {
         }
     }
 
+    func startAppearanceFollowing() {
+        appearanceObserver?.start { [weak self] mode in
+            guard let self, mode != self.lastObservedAppearanceMode else { return }
+            self.lastObservedAppearanceMode = mode
+            self.systemAppearanceMode = mode
+            self.appearanceError = nil
+            self.failedAppearanceMode = nil
+            self.appearanceFollowTask = Task { @MainActor [weak self] in
+                await self?.applyBoundWallpaper(for: mode, isUserInitiated: false)
+            }
+        }
+    }
+
+    private func applyBoundWallpaper(for mode: SystemAppearanceMode, isUserInitiated: Bool) async {
+        guard mode == systemAppearanceMode,
+              let url = boundWallpaperURL(for: mode),
+              isApplyingWallpaper || url != selectedWallpaperURL?.standardizedFileURL else { return }
+        await applyWallpaper(.appearance(mode, isUserInitiated: isUserInitiated))
+    }
+
+    private func boundWallpaperURL(for mode: SystemAppearanceMode) -> URL? {
+        guard isAppearanceFollowEnabled(),
+              case .loaded(_, let items) = wallpaperLibraryState,
+              let fileName = appearanceBindings.fileName(for: mode) else { return nil }
+        return items.first(where: { $0.displayName == fileName })?.url
+    }
+
+    func dismissAutomaticFollowFailure() {
+        automaticFollowFailure = nil
+    }
+
     func refreshSystemAppearance() async {
         guard let systemAppearance else { return }
 
@@ -356,6 +437,10 @@ final class ShimuAppModel {
     }
 
     #if DEBUG
+    func waitForAppearanceFollow() async {
+        await appearanceFollowTask?.value
+    }
+
     private static func uiTestModel(scenario: String) -> ShimuAppModel {
         let item = WallpaperItem.fixture(
             url: URL(fileURLWithPath: "/tmp/wallpaper-1.jpg")
@@ -374,7 +459,8 @@ final class ShimuAppModel {
             wallpaperLibrary: library,
             systemAppearance: appearance,
             appearanceExplanationStore: explanationStore,
-            appearanceAnnouncer: AppearanceChangeAnnouncingSpyingStub()
+            appearanceAnnouncer: AppearanceChangeAnnouncingSpyingStub(),
+            appearanceObserver: SystemAppearanceObservingSpyingStub()
         )
 
         model.hasRestoredWallpaperLibrary = true

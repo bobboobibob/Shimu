@@ -7,6 +7,10 @@ struct ShimuApp: App {
     init() {
         let model = ShimuAppModel.live()
         _appModel = State(initialValue: model)
+        model.startAppearanceFollowing()
+        Task { @MainActor in
+            await model.restoreWallpaperLibraryIfNeeded()
+        }
 
         #if DEBUG
         if ShimuUITestConfiguration.isEnabled {

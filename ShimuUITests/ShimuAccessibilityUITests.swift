@@ -40,8 +40,16 @@ nonisolated final class ShimuAccessibilityUITests: XCTestCase {
 
     @MainActor func testLoadedGalleryAccessibilityAfterHoveringAppearance() throws {
         let app = launch(scenario: "loaded")
-        element("appearance.toggle", in: app).hover()
-        XCTAssertTrue(app.descendants(matching: .helpTag).firstMatch.waitForExistence(timeout: 5))
+        let title = app.staticTexts["wallpaper.library.title"]
+        let appearanceButton = element("appearance.toggle", in: app)
+        let helpTag = app.descendants(matching: .helpTag).firstMatch
+        title.hover()
+        appearanceButton.hover()
+        if !helpTag.waitForExistence(timeout: 3) {
+            title.hover()
+            appearanceButton.hover()
+        }
+        XCTAssertTrue(helpTag.waitForExistence(timeout: 5))
         try audit(app)
     }
 
@@ -60,7 +68,11 @@ nonisolated final class ShimuAccessibilityUITests: XCTestCase {
     @MainActor private func audit(_ app: XCUIApplication) throws {
         // A pointer left over a control can expose an unlabeled macOS HelpTag.
         // Audit the base interface after dismissing it, without filtering audit issues.
-        app.staticTexts["wallpaper.library.title"].hover()
+        let title = app.staticTexts["wallpaper.library.title"]
+        title.hover()
+        if app.descendants(matching: .helpTag).firstMatch.exists {
+            title.click()
+        }
         XCTAssertTrue(app.descendants(matching: .helpTag).firstMatch.waitForNonExistence(timeout: 5))
         let hostContentGroup = app.windows["时幕 UI 测试"].groups.firstMatch
         try app.performAccessibilityAudit { issue in

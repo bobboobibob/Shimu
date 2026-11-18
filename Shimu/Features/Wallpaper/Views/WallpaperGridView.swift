@@ -20,6 +20,7 @@ struct WallpaperGridView: View {
 
     var body: some View {
         let displayedItems = displayedItems
+        let bindings = appModel.appearanceBindings
         let positionsByID = Dictionary(
             uniqueKeysWithValues: displayedItems.enumerated().map { ($0.element.id, $0.offset) }
         )
@@ -31,6 +32,7 @@ struct WallpaperGridView: View {
                     WallpaperCardView(
                         item: item,
                         isSelected: selectedWallpaperURL?.standardizedFileURL == item.url,
+                        boundModes: bindings.modes(boundTo: item.displayName),
                         isApplying: isApplying,
                         thumbnailService: thumbnailService,
                         position: position,

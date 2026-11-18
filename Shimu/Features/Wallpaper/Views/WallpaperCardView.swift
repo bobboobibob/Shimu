@@ -8,6 +8,7 @@ struct WallpaperCardView: View {
 
     let item: WallpaperItem
     let isSelected: Bool
+    let boundModes: Set<SystemAppearanceMode>
     let isApplying: Bool
     let thumbnailService: WallpaperThumbnailService
     let position: Int
@@ -19,6 +20,15 @@ struct WallpaperCardView: View {
 
     private var accessibilityName: String {
         item.url.deletingPathExtension().lastPathComponent
+    }
+
+    private var bindingSystemImage: String? {
+        switch (boundModes.contains(.light), boundModes.contains(.dark)) {
+        case (true, true): "circle.lefthalf.filled"
+        case (true, false): SystemAppearanceMode.light.systemImage
+        case (false, true): SystemAppearanceMode.dark.systemImage
+        case (false, false): nil
+        }
     }
 
     var body: some View {
@@ -57,6 +67,19 @@ struct WallpaperCardView: View {
                             .accessibilityHidden(true)
                     }
                 }
+                .overlay(alignment: .topTrailing) {
+                    if let bindingSystemImage {
+                        Image(systemName: bindingSystemImage)
+                            .font(.caption)
+                            .symbolVariant(.fill)
+                            .foregroundStyle(.primary)
+                            .padding(5)
+                            .background(.thickMaterial, in: .circle)
+                            .padding(6)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
                 .compositingGroup()
                 .clipShape(.rect(cornerRadius: 8))
                 .overlay {
@@ -72,6 +95,14 @@ struct WallpaperCardView: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("wallpaper.card.\(item.displayName)")
         .contextMenu {
+            Button(bindingActionTitle(for: .light), systemImage: SystemAppearanceMode.light.systemImage) {
+                toggleBinding(for: .light)
+            }
+            Button(bindingActionTitle(for: .dark), systemImage: SystemAppearanceMode.dark.systemImage) {
+                toggleBinding(for: .dark)
+            }
+            Divider()
+
             Button("移到最前", systemImage: "arrow.up.to.line", action: moveToStart)
                 .disabled(previousItemID == nil)
             Button("向前移动", systemImage: "arrow.up", action: moveBackward)
@@ -82,6 +113,8 @@ struct WallpaperCardView: View {
                 .disabled(nextItemID == nil)
         }
         .accessibilityActions {
+            Button(bindingActionTitle(for: .light)) { toggleBinding(for: .light) }
+            Button(bindingActionTitle(for: .dark)) { toggleBinding(for: .dark) }
             Button("移到最前", action: moveToStart)
                 .disabled(previousItemID == nil)
             Button("向前移动", action: moveBackward)
@@ -106,8 +139,26 @@ struct WallpaperCardView: View {
         } else if hasThumbnailFailure {
             components.append("预览不可用")
         }
+        switch (boundModes.contains(.light), boundModes.contains(.dark)) {
+        case (true, true): components.append("浅色与深色外观壁纸")
+        case (true, false): components.append("浅色外观壁纸")
+        case (false, true): components.append("深色外观壁纸")
+        case (false, false): break
+        }
         components.append("第 \(position + 1) 张，共 \(itemCount) 张")
         return components.joined(separator: "，")
+    }
+
+    private func bindingActionTitle(for mode: SystemAppearanceMode) -> String {
+        boundModes.contains(mode) ? "取消\(mode.title)外观壁纸" : "设为\(mode.title)外观壁纸"
+    }
+
+    private func toggleBinding(for mode: SystemAppearanceMode) {
+        if boundModes.contains(mode) {
+            appModel.clearAppearanceBinding(for: mode)
+        } else {
+            appModel.bindWallpaper(item, to: mode)
+        }
     }
 
     private func applyWallpaper() {

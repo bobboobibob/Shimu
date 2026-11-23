@@ -95,12 +95,18 @@ struct WallpaperCardView: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("wallpaper.card.\(item.displayName)")
         .contextMenu {
-            Button(bindingActionTitle(for: .light), systemImage: SystemAppearanceMode.light.systemImage) {
-                toggleBinding(for: .light)
-            }
-            Button(bindingActionTitle(for: .dark), systemImage: SystemAppearanceMode.dark.systemImage) {
-                toggleBinding(for: .dark)
-            }
+            Toggle(
+                assignmentMenuTitle(for: .light),
+                systemImage: SystemAppearanceMode.light.systemImage,
+                isOn: assignmentBinding(for: .light)
+            )
+            .disabled(isApplying)
+            Toggle(
+                assignmentMenuTitle(for: .dark),
+                systemImage: SystemAppearanceMode.dark.systemImage,
+                isOn: assignmentBinding(for: .dark)
+            )
+            .disabled(isApplying)
             Divider()
 
             Button("移到最前", systemImage: "arrow.up.to.line", action: moveToStart)
@@ -113,8 +119,8 @@ struct WallpaperCardView: View {
                 .disabled(nextItemID == nil)
         }
         .accessibilityActions {
-            Button(bindingActionTitle(for: .light)) { toggleBinding(for: .light) }
-            Button(bindingActionTitle(for: .dark)) { toggleBinding(for: .dark) }
+            Button(assignmentActionTitle(for: .light)) { toggleAssignment(for: .light) }
+            Button(assignmentActionTitle(for: .dark)) { toggleAssignment(for: .dark) }
             Button("移到最前", action: moveToStart)
                 .disabled(previousItemID == nil)
             Button("向前移动", action: moveBackward)
@@ -149,11 +155,22 @@ struct WallpaperCardView: View {
         return components.joined(separator: "，")
     }
 
-    private func bindingActionTitle(for mode: SystemAppearanceMode) -> String {
-        boundModes.contains(mode) ? "取消\(mode.title)外观壁纸" : "设为\(mode.title)外观壁纸"
+    private func assignmentMenuTitle(for mode: SystemAppearanceMode) -> String {
+        "用于\(mode.title)外观"
     }
 
-    private func toggleBinding(for mode: SystemAppearanceMode) {
+    private func assignmentActionTitle(for mode: SystemAppearanceMode) -> String {
+        boundModes.contains(mode) ? "移出\(mode.title)外观壁纸" : "加入\(mode.title)外观壁纸"
+    }
+
+    private func assignmentBinding(for mode: SystemAppearanceMode) -> Binding<Bool> {
+        Binding(
+            get: { boundModes.contains(mode) },
+            set: { appModel.setAppearanceAssignment($0, for: item, mode: mode) }
+        )
+    }
+
+    private func toggleAssignment(for mode: SystemAppearanceMode) {
         appModel.setAppearanceAssignment(!boundModes.contains(mode), for: item, mode: mode)
     }
 

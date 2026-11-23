@@ -1413,12 +1413,231 @@ struct ShimuAppModelTests {
         #expect(context.model.canApplyBoundWallpaper(for: .dark))
     }
 
+    @Test("点选只属于深色的壁纸时系统切到深色且桌面只写一次")
+    func switchesAppearanceToMatchChosenWallpaper() async {
+        // Given
+        let context = multiFollowTestContext(
+            binding: .fixture(lightFileNames: ["c.jpg"], darkFileNames: ["a.jpg"]),
+            selectedFileName: "c.jpg"
+        )
+        await context.model.restoreWallpaperLibraryIfNeeded()
+
+        // When
+        await context.model.applyWallpaper(at: context.url("a.jpg"))
+        context.observer.simulateChange(to: .dark)
+        await context.model.waitForAppearanceFollow()
+
+        // Then
+        #expect(context.appearance.setModeCalls == [.dark])
+        #expect(context.model.systemAppearanceMode == .dark)
+        #expect(context.applier.applyCalls == [context.url("a.jpg")])
+        #expect(context.model.selectedWallpaperURL == context.url("a.jpg"))
+    }
+
+    @Test("点选两种外观都归属的壁纸不切外观")
+    func keepsAppearanceForWallpaperInBothModes() async {
+        // Given
+        let context = multiFollowTestContext(
+            binding: .fixture(lightFileNames: ["a.jpg", "c.jpg"], darkFileNames: ["a.jpg"]),
+            selectedFileName: "c.jpg"
+        )
+        await context.model.restoreWallpaperLibraryIfNeeded()
+
+        // When
+        await context.model.applyWallpaper(at: context.url("a.jpg"))
+
+        // Then
+        #expect(context.appearance.setModeCalls.isEmpty)
+        #expect(context.applier.applyCalls == [context.url("a.jpg")])
+    }
+
+    @Test("点选未归属或与当前外观一致的壁纸不切外观")
+    func keepsAppearanceForUnassignedOrMatchingWallpaper() async {
+        // Given
+        let context = multiFollowTestContext(
+            binding: .fixture(lightFileNames: ["b.jpg", "c.jpg"]),
+            selectedFileName: "c.jpg"
+        )
+        await context.model.restoreWallpaperLibraryIfNeeded()
+
+        // When
+        await context.model.applyWallpaper(at: context.url("a.jpg"))
+        await context.model.applyWallpaper(at: context.url("b.jpg"))
+
+        // Then
+        #expect(context.appearance.setModeCalls.isEmpty)
+        #expect(context.applier.applyCalls == [context.url("a.jpg"), context.url("b.jpg")])
+    }
+
+    @Test("关闭联动后点选壁纸不切外观")
+    func respectsFollowPreferenceForChosenWallpaper() async {
+        // Given
+        let context = multiFollowTestContext(
+            binding: .fixture(lightFileNames: ["c.jpg"], darkFileNames: ["a.jpg"]),
+            selectedFileName: "c.jpg",
+            isFollowEnabled: false
+        )
+        await context.model.restoreWallpaperLibraryIfNeeded()
+
+        // When
+        await context.model.applyWallpaper(at: context.url("a.jpg"))
+
+        // Then
+        #expect(context.appearance.setModeCalls.isEmpty)
+        #expect(context.applier.applyCalls == [context.url("a.jpg")])
+    }
+
+    @Test("壁纸写入失败时不切外观")
+    func skipsAppearanceSwitchWhenWallpaperWriteFails() async {
+        // Given
+        let context = multiFollowTestContext(
+            binding: .fixture(lightFileNames: ["c.jpg"], darkFileNames: ["a.jpg"]),
+            selectedFileName: "c.jpg"
+        )
+        await context.model.restoreWallpaperLibraryIfNeeded()
+        context.applier.resultToReturn = .synchronizationPreparationFailed
+
+        // When
+        await context.model.applyWallpaper(at: context.url("a.jpg"))
+
+        // Then
+        #expect(context.appearance.setModeCalls.isEmpty)
+        #expect(context.model.presentedError == .synchronizationPreparationFailed)
+    }
+
+    @Test("外观切换失败时保留已换上的壁纸并提示")
+    func keepsWallpaperWhenAppearanceSwitchFails() async {
+        // Given
+        let context = multiFollowTestContext(
+            binding: .fixture(lightFileNames: ["c.jpg"], darkFileNames: ["a.jpg"]),
+            selectedFileName: "c.jpg"
+        )
+        await context.model.restoreWallpaperLibraryIfNeeded()
+        context.appearance.setModeErrorToThrow = .permissionDenied
+
+        // When
+        await context.model.applyWallpaper(at: context.url("a.jpg"))
+
+        // Then
+        #expect(context.appearance.setModeCalls == [.dark])
+        #expect(context.model.selectedWallpaperURL == context.url("a.jpg"))
+        #expect(context.model.systemAppearanceMode == .light)
+        #expect(context.model.appearanceError == .permissionDenied)
+        #expect(context.model.failedAppearanceMode == .dark)
+    }
+
+    @Test("首次联动先显示自动化授权说明")
+    func explainsAutomationBeforeFirstLinkedSwitch() async {
+        // Given
+        let context = multiFollowTestContext(
+            binding: .fixture(lightFileNames: ["c.jpg"], darkFileNames: ["a.jpg"]),
+            selectedFileName: "c.jpg",
+            hasExplained: false
+        )
+        await context.model.restoreWallpaperLibraryIfNeeded()
+        await context.model.applyWallpaper(at: context.url("a.jpg"))
+        let setModeCallsBeforeConfirmation = context.appearance.setModeCalls
+
+        // When
+        await context.model.confirmAppearanceAutomationExplanation()
+
+        // Then
+        #expect(setModeCallsBeforeConfirmation.isEmpty)
+        #expect(context.appearance.setModeCalls == [.dark])
+        #expect(context.applier.applyCalls == [context.url("a.jpg")])
+    }
+
+    @Test("连续点选时被合并掉的壁纸不触发外观切换")
+    func ignoresCoalescedIntermediateSelection() async {
+        // Given
+        let context = multiFollowTestContext(
+            binding: .fixture(lightFileNames: ["c.jpg"], darkFileNames: ["a.jpg"]),
+            selectedFileName: "c.jpg"
+        )
+        await context.model.restoreWallpaperLibraryIfNeeded()
+        let gate = AsyncGate()
+        context.applier.applyHandler = { _ in
+            await gate.wait()
+            return .success
+        }
+
+        // When
+        let firstClick = Task { @MainActor in
+            await context.model.applyWallpaper(at: context.url("a.jpg"))
+        }
+        await gate.waitUntilOccupied()
+        await context.model.applyWallpaper(at: context.url("c.jpg"))
+        await gate.open()
+        await firstClick.value
+
+        // Then
+        #expect(context.applier.applyCalls == [context.url("a.jpg"), context.url("c.jpg")])
+        #expect(context.model.selectedWallpaperURL == context.url("c.jpg"))
+        #expect(context.appearance.setModeCalls.isEmpty)
+    }
+
+    @Test("连续点选时按最终壁纸只切换一次外观")
+    func switchesOnceForFinalCoalescedSelection() async {
+        // Given
+        let context = multiFollowTestContext(
+            binding: .fixture(lightFileNames: ["c.jpg"], darkFileNames: ["a.jpg"]),
+            selectedFileName: "c.jpg"
+        )
+        await context.model.restoreWallpaperLibraryIfNeeded()
+        let gate = AsyncGate()
+        context.applier.applyHandler = { _ in
+            await gate.wait()
+            return .success
+        }
+
+        // When
+        let firstClick = Task { @MainActor in
+            await context.model.applyWallpaper(at: context.url("b.jpg"))
+        }
+        await gate.waitUntilOccupied()
+        await context.model.applyWallpaper(at: context.url("a.jpg"))
+        await gate.open()
+        await firstClick.value
+
+        // Then
+        #expect(context.applier.applyCalls == [context.url("b.jpg"), context.url("a.jpg")])
+        #expect(context.appearance.setModeCalls == [.dark])
+    }
+
+    @Test("自动写入期间排队的手动点选按最终壁纸联动")
+    func followsManualSelectionQueuedDuringAutomaticWrite() async {
+        // Given
+        let context = multiFollowTestContext(
+            binding: .fixture(lightFileNames: ["c.jpg"], darkFileNames: ["a.jpg"]),
+            selectedFileName: "c.jpg"
+        )
+        await context.model.restoreWallpaperLibraryIfNeeded()
+        let gate = AsyncGate()
+        context.applier.applyHandler = { _ in
+            await gate.wait()
+            return .success
+        }
+
+        // When
+        context.observer.simulateChange(to: .dark)
+        await gate.waitUntilOccupied()
+        await context.model.applyWallpaper(at: context.url("c.jpg"))
+        await gate.open()
+        await context.model.waitForAppearanceFollow()
+
+        // Then
+        #expect(context.applier.applyCalls == [context.url("a.jpg"), context.url("c.jpg")])
+        #expect(context.appearance.setModeCalls == [.light])
+    }
+
     private struct MultiFollowTestContext {
         let model: ShimuAppModel
         let items: [WallpaperItem]
         let library: WallpaperLibraryLoadingSpyingStub
         let applier: DesktopWallpaperApplyingSpyingStub
         let observer: SystemAppearanceObservingSpyingStub
+        let appearance: SystemAppearanceServicingSpyingStub
+        let explanationStore: AppearanceAutomationExplanationStoringSpyingStub
 
         func item(_ fileName: String) -> WallpaperItem {
             items.first { $0.displayName == fileName }!
@@ -1431,7 +1650,9 @@ struct ShimuAppModelTests {
 
     private func multiFollowTestContext(
         binding: WallpaperAppearanceBinding,
-        selectedFileName: String? = nil
+        selectedFileName: String? = nil,
+        hasExplained: Bool = true,
+        isFollowEnabled: Bool = true
     ) -> MultiFollowTestContext {
         let items = ["a.jpg", "b.jpg", "c.jpg"].map {
             WallpaperItem.fixture(url: URL(fileURLWithPath: "/tmp/Wallpapers/\($0)"))
@@ -1444,7 +1665,7 @@ struct ShimuAppModelTests {
         let appearance = SystemAppearanceServicingSpyingStub()
         appearance.currentModeToReturn = .light
         let explanationStore = AppearanceAutomationExplanationStoringSpyingStub()
-        explanationStore.hasExplained = true
+        explanationStore.hasExplained = hasExplained
         let model = ShimuAppModel(
             wallpaperApplier: applier,
             resourceAccess: SecurityScopedResourceAccessingSpyingStub(),
@@ -1452,7 +1673,7 @@ struct ShimuAppModelTests {
             systemAppearance: appearance,
             appearanceExplanationStore: explanationStore,
             appearanceObserver: observer,
-            isAppearanceFollowEnabled: { true },
+            isAppearanceFollowEnabled: { isFollowEnabled },
             selectedWallpaperURL: selectedFileName.map { URL(fileURLWithPath: "/tmp/Wallpapers/\($0)") }
         )
         model.startAppearanceFollowing()
@@ -1461,7 +1682,9 @@ struct ShimuAppModelTests {
             items: items,
             library: library,
             applier: applier,
-            observer: observer
+            observer: observer,
+            appearance: appearance,
+            explanationStore: explanationStore
         )
     }
 }

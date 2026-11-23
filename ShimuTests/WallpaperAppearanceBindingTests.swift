@@ -120,4 +120,40 @@ struct WallpaperAppearanceBindingTests {
         #expect(binding.fileNames(for: .light) == ["a.jpg"])
         #expect(binding.lastUsedFileName(for: .light) == nil)
     }
+
+    @Test("只归属一种外观且与当前不同时返回该外观")
+    func targetsSingleDifferentAppearance() {
+        // Given
+        let binding = WallpaperAppearanceBinding.fixture(
+            lightFileNames: ["b.jpg"],
+            darkFileNames: ["a.jpg"]
+        )
+
+        // When
+        let darkTarget = binding.targetAppearance(for: "a.jpg", currentMode: .light)
+        let lightTarget = binding.targetAppearance(for: "b.jpg", currentMode: nil)
+
+        // Then
+        #expect(darkTarget == .dark)
+        #expect(lightTarget == .light)
+    }
+
+    @Test("已是该外观、两种都归属或未归属时不切换外观")
+    func skipsUnneededAppearanceSwitch() {
+        // Given
+        let binding = WallpaperAppearanceBinding.fixture(
+            lightFileNames: ["b.jpg", "both.jpg"],
+            darkFileNames: ["a.jpg", "both.jpg"]
+        )
+
+        // When
+        let alreadyDark = binding.targetAppearance(for: "a.jpg", currentMode: .dark)
+        let bothModes = binding.targetAppearance(for: "both.jpg", currentMode: .light)
+        let unassigned = binding.targetAppearance(for: "c.jpg", currentMode: .light)
+
+        // Then
+        #expect(alreadyDark == nil)
+        #expect(bothModes == nil)
+        #expect(unassigned == nil)
+    }
 }

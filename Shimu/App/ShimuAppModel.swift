@@ -143,20 +143,27 @@ final class ShimuAppModel {
         }
 
         isApplyingWallpaper = true
-        defer {
-            isApplyingWallpaper = false
-            pendingWallpaperRequest = nil
-        }
 
+        var manualURLOnScreen: URL?
         var nextRequest: WallpaperRequest? = request
         while let currentRequest = nextRequest {
             pendingWallpaperRequest = nil
-            await applyWallpaperRequest(currentRequest)
+            if let appliedURL = await applyWallpaperRequest(currentRequest) {
+                if case .manual = currentRequest {
+                    manualURLOnScreen = appliedURL
+                } else {
+                    manualURLOnScreen = nil
+                }
+            }
             nextRequest = pendingWallpaperRequest
+        }
+        isApplyingWallpaper = false
+        if let manualURLOnScreen {
+            await switchAppearance(toMatchWallpaperAt: manualURLOnScreen)
         }
     }
 
-    private func applyWallpaperRequest(_ request: WallpaperRequest) async {
+    private func applyWallpaperRequest(_ request: WallpaperRequest) async -> URL? {
         let url: URL
         let isAutomatic: Bool
         switch request {
@@ -167,7 +174,7 @@ final class ShimuAppModel {
             // Appearance, preference, and selection can all change while this request is queued.
             guard mode == systemAppearanceMode,
                   let boundURL = boundWallpaperURL(for: mode),
-                  boundURL != selectedWallpaperURL?.standardizedFileURL else { return }
+                  boundURL != selectedWallpaperURL?.standardizedFileURL else { return nil }
             url = boundURL
             isAutomatic = !isUserInitiated
         }
@@ -182,6 +189,7 @@ final class ShimuAppModel {
         } else if let failure {
             presentedError = failure
         }
+        return failure == nil ? url : nil
     }
 
     private func applySingleWallpaper(at url: URL) async -> WallpaperPresentationError? {
@@ -377,6 +385,23 @@ final class ShimuAppModel {
     func canApplyBoundWallpaper(for mode: SystemAppearanceMode) -> Bool {
         guard let url = boundWallpaperURL(for: mode) else { return false }
         return url != selectedWallpaperURL?.standardizedFileURL
+    }
+
+    private func switchAppearance(toMatchWallpaperAt url: URL) async {
+        let wallpaperURL = url.standardizedFileURL
+        guard systemAppearance != nil,
+              isAppearanceFollowEnabled(),
+              selectedWallpaperURL?.standardizedFileURL == wallpaperURL,
+              case .loaded(_, let items) = wallpaperLibraryState,
+              let item = items.first(where: { $0.url == wallpaperURL }),
+              let mode = appearanceBindings.targetAppearance(
+                  for: item.displayName,
+                  currentMode: systemAppearanceMode
+              ) else { return }
+
+        // The chosen wallpaper is already current and recorded as last used for `mode`,
+        // so the follow-up bound-wallpaper pass in applyAppearance keeps it instead of writing again.
+        await requestAppearanceChange(mode)
     }
 
     func dismissAutomaticFollowFailure() {

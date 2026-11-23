@@ -41,6 +41,19 @@ nonisolated struct WallpaperAppearanceBinding: Equatable, Sendable {
         Set(SystemAppearanceMode.allCases.filter { fileNames(for: $0).contains(fileName) })
     }
 
+    /// 用户点选这张壁纸后，系统应切换到的外观。
+    /// 只归属一种外观且与当前外观不同才返回；两种都归属、都未归属或已是该外观时返回 nil。
+    func targetAppearance(
+        for fileName: String,
+        currentMode: SystemAppearanceMode?
+    ) -> SystemAppearanceMode? {
+        let assignedModes = modes(boundTo: fileName)
+        guard assignedModes.count == 1,
+              let mode = assignedModes.first,
+              mode != currentMode else { return nil }
+        return mode
+    }
+
     mutating func setFileName(_ fileName: String, isAssigned: Bool, for mode: SystemAppearanceMode) {
         guard !fileName.isEmpty else { return }
         var names = fileNames(for: mode)

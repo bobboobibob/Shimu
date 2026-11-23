@@ -1,27 +1,24 @@
 import SwiftUI
 
-/// Footer control that starts standby from a menu and shows how to end it.
+/// Footer control that starts standby and shows how to end it.
 struct StandbyControl: View {
+    private static let title = "值守模式"
+    private static let systemImage = "sun.min"
+    private static let explanation = "内建屏幕调到最暗并保持解锁，外接显示器会断开，窗口会移到内建屏幕，Mac 不会睡眠，AI 可以继续截屏和点按。这期间任何人都能使用这台 Mac。点菜单栏里的「结束值守」恢复原来的亮度和显示器。"
+
     @Environment(StandbyController.self) private var standby
-    @AppStorage("standbyScreensOffExplained.v1") private var hasExplainedScreensOff = false
-    @AppStorage("standbyDimmedExplained.v1") private var hasExplainedDimmed = false
-    @State private var modePendingConfirmation: StandbyMode?
+    @AppStorage("standbyDimmedExplained.v1") private var hasExplained = false
+    @State private var isConfirming = false
 
     var body: some View {
         @Bindable var standby = standby
 
         content
-            .alert(
-                modePendingConfirmation?.title ?? "",
-                isPresented: isConfirmingMode,
-                presenting: modePendingConfirmation
-            ) { mode in
-                Button("开始\(mode.title)") {
-                    confirm(mode)
-                }
+            .alert(Self.title, isPresented: $isConfirming) {
+                Button("开始值守", action: confirm)
                 Button("取消", role: .cancel) { }
-            } message: { mode in
-                Text(mode.explanation)
+            } message: {
+                Text(Self.explanation)
             }
             .alert(
                 standby.presentedIssue?.title ?? "",
@@ -35,49 +32,35 @@ struct StandbyControl: View {
     private var content: some View {
         switch standby.state {
         case .inactive:
-            startMenu
-        case .entering(let mode), .exiting(let mode):
-            HStack(spacing: 6) {
-                ProgressView()
-                    .controlSize(.small)
-                Text(mode.title)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("正在切换\(mode.title)") // [VERIFY] 与可见进度状态一致
-            .accessibilityIdentifier("standby.progress")
-        case .active(let mode):
-            activeStatus(for: mode)
+            startButton
+        case .entering, .exiting:
+            ProgressView()
+                .controlSize(.small)
+                .frame(width: 44, height: 44)
+                .accessibilityLabel("正在切换值守模式") // [VERIFY] 与可见进度状态一致
+                .accessibilityIdentifier("standby.progress")
+        case .active:
+            activeStatus
         }
     }
 
-    private var startMenu: some View {
-        Menu {
-            ForEach(StandbyMode.allCases) { mode in
-                Section(mode.audience) {
-                    Button(mode.title, systemImage: mode.systemImage) {
-                        request(mode)
-                    }
-                    .accessibilityIdentifier("standby.start.\(mode.rawValue)")
-                }
-            }
-        } label: {
-            Label("值守模式", systemImage: "moon.zzz")
+    private var startButton: some View {
+        Button(action: request) {
+            Label(Self.title, systemImage: Self.systemImage)
                 .labelStyle(.iconOnly)
                 .frame(width: 44, height: 44)
                 .contentShape(.rect)
         }
-        .menuStyle(.borderlessButton)
-        .help("值守模式：降低功耗，让 AI 继续工作")
-        .accessibilityLabel("值守模式") // [VERIFY] 与菜单图标和菜单内容一致
-        .accessibilityInputLabels(["值守模式", "熄屏值守", "暗屏值守"])
-        .accessibilityIdentifier("standby.menu")
+        .buttonStyle(.plain)
+        .help("值守模式：屏幕调到最暗，让 AI 继续工作")
+        .accessibilityLabel(Self.title) // [VERIFY] 与按钮图标和帮助文案一致
+        .accessibilityInputLabels([Self.title, "开始值守"])
+        .accessibilityIdentifier("standby.start")
     }
 
-    private func activeStatus(for mode: StandbyMode) -> some View {
+    private var activeStatus: some View {
         HStack(spacing: 8) {
-            Label(mode.activeTitle, systemImage: mode.systemImage)
+            Label("值守中", systemImage: Self.systemImage)
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("standby.status")
@@ -89,43 +72,22 @@ struct StandbyControl: View {
         }
     }
 
-    private var isConfirmingMode: Binding<Bool> {
-        Binding(
-            get: { modePendingConfirmation != nil },
-            set: { isPresented in
-                if !isPresented {
-                    modePendingConfirmation = nil
-                }
-            }
-        )
-    }
-
-    private func hasExplained(_ mode: StandbyMode) -> Bool {
-        switch mode {
-        case .screensOff: hasExplainedScreensOff
-        case .dimmed: hasExplainedDimmed
-        }
-    }
-
-    private func request(_ mode: StandbyMode) {
-        if hasExplained(mode) {
-            start(mode)
+    private func request() {
+        if hasExplained {
+            start()
         } else {
-            modePendingConfirmation = mode
+            isConfirming = true
         }
     }
 
-    private func confirm(_ mode: StandbyMode) {
-        switch mode {
-        case .screensOff: hasExplainedScreensOff = true
-        case .dimmed: hasExplainedDimmed = true
-        }
-        start(mode)
+    private func confirm() {
+        hasExplained = true
+        start()
     }
 
-    private func start(_ mode: StandbyMode) {
+    private func start() {
         Task {
-            await standby.enter(mode)
+            await standby.enter()
         }
     }
 

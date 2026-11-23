@@ -12,15 +12,11 @@ struct StandbyControllerTests {
         let brightness: BuiltInBrightnessControllingSpyingStub
         let externalDisplays: ExternalDisplayControllingSpyingStub
         let snapshotStore: StandbySnapshotStoringSpyingStub
-        let notificationCenter: NotificationCenter
         let eventLog: StandbyEventLog
     }
 
-    private let unlockNotification = Notification.Name("StandbyControllerTests.screenUnlocked")
-
     /// Built-in display 1 at brightness 0.5 with auto-brightness on, plus external display 3.
     private let originalSnapshot = StandbySnapshot(
-        mode: .dimmed,
         builtInDisplay: StandbySnapshot.BuiltInDisplayState(
             displayID: 1,
             brightness: 0.5,
@@ -39,15 +35,11 @@ struct StandbyControllerTests {
         externalDisplays.eventLog = eventLog
         let snapshotStore = StandbySnapshotStoringSpyingStub()
         snapshotStore.eventLog = eventLog
-        let notificationCenter = NotificationCenter()
         let controller = StandbyController(
             power: power,
             brightness: brightness,
             externalDisplays: externalDisplays,
-            snapshotStore: snapshotStore,
-            notificationCenter: notificationCenter,
-            screenUnlockedNotification: unlockNotification,
-            screensOffDelay: .zero
+            snapshotStore: snapshotStore
         )
         return Context(
             controller: controller,
@@ -55,38 +47,37 @@ struct StandbyControllerTests {
             brightness: brightness,
             externalDisplays: externalDisplays,
             snapshotStore: snapshotStore,
-            notificationCenter: notificationCenter,
             eventLog: eventLog
         )
     }
 
-    @Test("进入暗屏值守前先记下原来的亮度和显示器")
+    @Test("进入值守前先记下原来的亮度和显示器")
     func dimmedSavesSnapshotBeforeChangingDisplays() async {
         // Given
         let context = makeContext()
 
         // When
-        await context.controller.enter(.dimmed)
+        await context.controller.enter()
 
         // Then
         #expect(context.eventLog.events == [
             "snapshot.save",
-            "power.hold(displaysOn: true)",
+            "power.hold",
             "autoBrightness.set(false)",
             "brightness.set(0.0)",
             "displays.disable([3])",
             "snapshot.save"
         ])
         #expect(context.snapshotStore.storedSnapshot == originalSnapshot)
-        #expect(context.controller.state == .active(.dimmed))
+        #expect(context.controller.state == .active)
         #expect(context.controller.presentedIssue == nil)
     }
 
-    @Test("结束暗屏值守时先恢复外接显示器，再恢复亮度")
+    @Test("结束值守时先恢复外接显示器，再恢复亮度")
     func exitRestoresDisplaysBeforeBrightness() async {
         // Given
         let context = makeContext()
-        await context.controller.enter(.dimmed)
+        await context.controller.enter()
         let eventCountBeforeExit = context.eventLog.events.count
 
         // When
@@ -112,7 +103,7 @@ struct StandbyControllerTests {
         context.brightness.isAutoBrightnessEnabledToReturn = false
 
         // When
-        await context.controller.enter(.dimmed)
+        await context.controller.enter()
         await context.controller.exit()
 
         // Then
@@ -127,7 +118,7 @@ struct StandbyControllerTests {
         context.brightness.builtInDisplayIDToReturn = nil
 
         // When
-        await context.controller.enter(.dimmed)
+        await context.controller.enter()
 
         // Then
         #expect(context.externalDisplays.disableCalls.isEmpty)
@@ -144,10 +135,10 @@ struct StandbyControllerTests {
         context.externalDisplays.disabledIDsToReturn = []
 
         // When
-        await context.controller.enter(.dimmed)
+        await context.controller.enter()
 
         // Then
-        #expect(context.controller.state == .active(.dimmed))
+        #expect(context.controller.state == .active)
         #expect(context.controller.presentedIssue == .externalDisplaysStillOn)
         #expect(context.snapshotStore.storedSnapshot?.disabledDisplayIDs == [])
     }
@@ -160,10 +151,10 @@ struct StandbyControllerTests {
         context.brightness.setBrightnessResultToReturn = false
 
         // When
-        await context.controller.enter(.dimmed)
+        await context.controller.enter()
 
         // Then
-        #expect(context.controller.state == .active(.dimmed))
+        #expect(context.controller.state == .active)
         #expect(context.controller.presentedIssue == .brightnessUnchanged)
         #expect(context.snapshotStore.storedSnapshot?.builtInDisplay == nil)
         #expect(context.snapshotStore.storedSnapshot?.disabledDisplayIDs == [3])
@@ -173,7 +164,7 @@ struct StandbyControllerTests {
     func keepsUnrestoredPartsAfterIncompleteExit() async {
         // Given
         let context = makeContext()
-        await context.controller.enter(.dimmed)
+        await context.controller.enter()
         context.externalDisplays.stillDisabledIDsToReturn = [3]
 
         // When
@@ -181,7 +172,6 @@ struct StandbyControllerTests {
 
         // Then
         #expect(context.snapshotStore.storedSnapshot == StandbySnapshot(
-            mode: .dimmed,
             builtInDisplay: nil,
             disabledDisplayIDs: [3]
         ))
@@ -236,67 +226,6 @@ struct StandbyControllerTests {
         #expect(context.controller.state == .inactive)
     }
 
-    @Test("熄屏值守保持系统运行并熄灭屏幕")
-    func screensOffKeepsSystemAwakeAndSleepsDisplays() async {
-        // Given
-        let context = makeContext()
-
-        // When
-        await context.controller.enter(.screensOff)
-
-        // Then
-        #expect(context.power.holdAwakeCalls == [false])
-        #expect(context.power.sleepDisplaysCallCount == 1)
-        #expect(context.controller.state == .active(.screensOff))
-        #expect(context.snapshotStore.savedSnapshots.isEmpty)
-        #expect(context.brightness.setBrightnessCalls.isEmpty)
-        #expect(context.externalDisplays.disableCalls.isEmpty)
-    }
-
-    @Test("屏幕没熄灭时不进入值守")
-    func screensOffFailsWhenDisplaysDoNotSleep() async {
-        // Given
-        let context = makeContext()
-        context.power.sleepDisplaysResultToReturn = false
-
-        // When
-        await context.controller.enter(.screensOff)
-
-        // Then
-        #expect(context.controller.state == .inactive)
-        #expect(context.controller.presentedIssue == .screensDidNotSleep)
-        #expect(!context.power.isHoldingAwake)
-    }
-
-    @Test("熄屏值守在解锁后自动结束")
-    func screensOffEndsAfterUnlock() async {
-        // Given
-        let context = makeContext()
-        await context.controller.enter(.screensOff)
-
-        // When
-        context.notificationCenter.post(name: unlockNotification, object: nil)
-        await context.controller.waitForPendingUnlockHandling()
-
-        // Then
-        #expect(context.controller.state == .inactive)
-        #expect(!context.power.isHoldingAwake)
-    }
-
-    @Test("暗屏值守不因解锁而结束")
-    func dimmedIgnoresUnlock() async {
-        // Given
-        let context = makeContext()
-        await context.controller.enter(.dimmed)
-
-        // When
-        context.notificationCenter.post(name: unlockNotification, object: nil)
-        await context.controller.waitForPendingUnlockHandling()
-
-        // Then
-        #expect(context.controller.state == .active(.dimmed))
-    }
-
     @Test("切换进行中再次开始会被忽略")
     func ignoresStartWhileEntering() async {
         // Given
@@ -307,19 +236,20 @@ struct StandbyControllerTests {
             return displayIDs
         }
         let entering = Task {
-            await context.controller.enter(.dimmed)
+            await context.controller.enter()
         }
         await gate.waitUntilOccupied()
 
         // When
-        await context.controller.enter(.screensOff)
+        await context.controller.enter()
 
         // Then
-        #expect(context.controller.state == .entering(.dimmed))
-        #expect(context.power.sleepDisplaysCallCount == 0)
+        #expect(context.controller.state == .entering)
+        #expect(context.power.holdAwakeCallCount == 1)
+        #expect(context.externalDisplays.disableCalls.count == 1)
         await gate.open()
         await entering.value
-        #expect(context.controller.state == .active(.dimmed))
+        #expect(context.controller.state == .active)
     }
 
     @Test("未值守时结束不做任何事")
@@ -341,12 +271,12 @@ struct StandbyControllerTests {
         context.snapshotStore.storedSnapshot = originalSnapshot
 
         // When
-        await context.controller.enter(.dimmed)
+        await context.controller.enter()
 
         // Then
         #expect(context.snapshotStore.storedSnapshot == originalSnapshot)
         #expect(context.controller.presentedIssue == .restoreIncomplete)
         #expect(context.controller.state == .inactive)
-        #expect(context.power.holdAwakeCalls.isEmpty)
+        #expect(context.power.holdAwakeCallCount == 0)
     }
 }

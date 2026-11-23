@@ -6,7 +6,6 @@ import Testing
 @MainActor
 struct StandbySnapshotStoreTests {
     private let snapshot = StandbySnapshot(
-        mode: .dimmed,
         builtInDisplay: StandbySnapshot.BuiltInDisplayState(
             displayID: 1,
             brightness: 0.5,
@@ -84,7 +83,7 @@ struct StandbySnapshotStoreTests {
     @Test("没有改动亮度和显示器时快照为空")
     func reportsEmptySnapshot() {
         // Given
-        let emptySnapshot = StandbySnapshot(mode: .dimmed, builtInDisplay: nil, disabledDisplayIDs: [])
+        let emptySnapshot = StandbySnapshot(builtInDisplay: nil, disabledDisplayIDs: [])
 
         // When
         let isEmpty = emptySnapshot.isEmpty

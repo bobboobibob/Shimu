@@ -6,7 +6,7 @@ import Observation
 @Observable
 @MainActor
 final class StandbyController {
-    /// Brightness used by dimmed standby. S0 measured this level for unattended use.
+    /// Built-in display brightness during standby. S0 measured this level for unattended use.
     static let dimmedBrightness: Float = 0
 
     private(set) var state: StandbyState = .inactive
@@ -24,36 +24,18 @@ final class StandbyController {
     @ObservationIgnored private let brightness: any BuiltInBrightnessControlling
     @ObservationIgnored private let externalDisplays: any ExternalDisplayControlling
     @ObservationIgnored private let snapshotStore: any StandbySnapshotStoring
-    @ObservationIgnored private let notificationCenter: NotificationCenter
-    @ObservationIgnored private let screenUnlockedNotification: Notification.Name
-    @ObservationIgnored private let screensOffDelay: Duration
     @ObservationIgnored private var activeSnapshot: StandbySnapshot?
-    @ObservationIgnored private var unlockObservation: (any NSObjectProtocol)?
-    @ObservationIgnored private var unlockTask: Task<Void, Never>?
 
     init(
         power: any SystemPowerControlling,
         brightness: any BuiltInBrightnessControlling,
         externalDisplays: any ExternalDisplayControlling,
-        snapshotStore: any StandbySnapshotStoring,
-        notificationCenter: NotificationCenter,
-        screenUnlockedNotification: Notification.Name,
-        screensOffDelay: Duration = .seconds(1)
+        snapshotStore: any StandbySnapshotStoring
     ) {
         self.power = power
         self.brightness = brightness
         self.externalDisplays = externalDisplays
         self.snapshotStore = snapshotStore
-        self.notificationCenter = notificationCenter
-        self.screenUnlockedNotification = screenUnlockedNotification
-        self.screensOffDelay = screensOffDelay
-    }
-
-    isolated deinit {
-        unlockTask?.cancel()
-        if let unlockObservation {
-            notificationCenter.removeObserver(unlockObservation)
-        }
     }
 
     static func live() -> StandbyController {
@@ -67,27 +49,24 @@ final class StandbyController {
             power: LiveSystemPowerController(),
             brightness: LiveBuiltInBrightnessController(),
             externalDisplays: LiveExternalDisplayController(),
-            snapshotStore: StandbySnapshotStore(),
-            notificationCenter: DistributedNotificationCenter.default(),
-            screenUnlockedNotification: Notification.Name("com.apple.screenIsUnlocked")
+            snapshotStore: StandbySnapshotStore()
         )
     }
 
     #if DEBUG
-    /// UI tests must never dim, disconnect or sleep the real displays.
+    /// UI tests must never dim or disconnect the real displays.
     private static func uiTestController() -> StandbyController {
         StandbyController(
             power: SystemPowerControllingSpyingStub(),
             brightness: BuiltInBrightnessControllingSpyingStub(),
             externalDisplays: ExternalDisplayControllingSpyingStub(),
-            snapshotStore: StandbySnapshotStoringSpyingStub(),
-            notificationCenter: NotificationCenter(),
-            screenUnlockedNotification: Notification.Name("ShimuUITestScreenUnlocked")
+            snapshotStore: StandbySnapshotStoringSpyingStub()
         )
     }
     #endif
 
-    func enter(_ mode: StandbyMode) async {
+    /// Dims the built-in display, disconnects external displays and keeps the Mac awake and unlocked.
+    func enter() async {
         guard state == .inactive else { return }
         // A previous incomplete exit still owns the only copy of the original display settings.
         guard snapshotStore.load() == nil else {
@@ -95,19 +74,13 @@ final class StandbyController {
             return
         }
         presentedIssue = nil
-        state = .entering(mode)
-        switch mode {
-        case .screensOff:
-            await enterScreensOff()
-        case .dimmed:
-            await enterDimmed()
-        }
+        state = .entering
+        await dimDisplays()
     }
 
     func exit() async {
-        guard case .active(let mode) = state else { return }
-        state = .exiting(mode)
-        stopObservingScreenUnlock()
+        guard state == .active else { return }
+        state = .exiting
         await finishRestoring(activeSnapshot)
     }
 
@@ -115,7 +88,7 @@ final class StandbyController {
     /// It retries once; a second failure is reported and the snapshot is dropped.
     func recoverIfNeeded() async {
         guard state == .inactive, let snapshot = snapshotStore.load() else { return }
-        state = .exiting(snapshot.mode)
+        state = .exiting
         let remaining = await restore(snapshot)
         snapshotStore.clear()
         state = .inactive
@@ -124,35 +97,7 @@ final class StandbyController {
         }
     }
 
-    #if DEBUG
-    func waitForPendingUnlockHandling() async {
-        await unlockTask?.value
-    }
-    #endif
-
-    private func enterScreensOff() async {
-        power.holdAwake(keepingDisplaysOn: false)
-        startObservingScreenUnlock()
-        // Lets the click finish and the menu close, so releasing the button does not wake the display.
-        do {
-            try await Task.sleep(for: screensOffDelay)
-        } catch {
-            stopObservingScreenUnlock()
-            power.releaseAwake()
-            state = .inactive
-            return
-        }
-        guard await power.sleepDisplaysNow() else {
-            stopObservingScreenUnlock()
-            power.releaseAwake()
-            state = .inactive
-            presentedIssue = .screensDidNotSleep
-            return
-        }
-        state = .active(.screensOff)
-    }
-
-    private func enterDimmed() async {
+    private func dimDisplays() async {
         var builtInState: StandbySnapshot.BuiltInDisplayState?
         let builtInID = brightness.builtInDisplayID()
         if let builtInID, let currentBrightness = brightness.brightness(of: builtInID) {
@@ -165,13 +110,12 @@ final class StandbyController {
         // Without a built-in display, disabling the external ones would leave no screen at all.
         let externalIDs = builtInID == nil ? [] : externalDisplays.activeExternalDisplayIDs()
         var snapshot = StandbySnapshot(
-            mode: .dimmed,
             builtInDisplay: builtInState,
             disabledDisplayIDs: externalIDs
         )
         // Saved before anything changes, so the next launch can undo a crash halfway through.
         snapshotStore.save(snapshot)
-        power.holdAwake(keepingDisplaysOn: true)
+        power.holdAwake()
 
         var isDimmed = false
         if let builtInState {
@@ -192,7 +136,7 @@ final class StandbyController {
         }
         snapshotStore.save(snapshot)
         activeSnapshot = snapshot
-        state = .active(.dimmed)
+        state = .active
         if !isDimmed {
             presentedIssue = .brightnessUnchanged
         } else if disabledIDs.count < externalIDs.count {
@@ -231,32 +175,5 @@ final class StandbyController {
             }
         }
         return remaining.isEmpty ? nil : remaining
-    }
-
-    private func startObservingScreenUnlock() {
-        stopObservingScreenUnlock()
-        unlockObservation = notificationCenter.addObserver(
-            forName: screenUnlockedNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.handleScreenUnlocked()
-            }
-        }
-    }
-
-    private func stopObservingScreenUnlock() {
-        guard let unlockObservation else { return }
-        notificationCenter.removeObserver(unlockObservation)
-        self.unlockObservation = nil
-    }
-
-    /// Unlocking means the person is back, so screens-off standby ends by itself.
-    private func handleScreenUnlocked() {
-        guard state == .active(.screensOff) else { return }
-        unlockTask = Task { [weak self] in
-            await self?.exit()
-        }
     }
 }

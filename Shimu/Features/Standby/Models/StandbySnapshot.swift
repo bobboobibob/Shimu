@@ -10,7 +10,6 @@ nonisolated struct StandbySnapshot: Codable, Equatable, Sendable {
         var isAutoBrightnessEnabled: Bool?
     }
 
-    var mode: StandbyMode
     var builtInDisplay: BuiltInDisplayState?
     var disabledDisplayIDs: [CGDirectDisplayID]
 

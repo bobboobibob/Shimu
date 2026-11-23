@@ -52,7 +52,7 @@ struct ShimuApp: App {
                 .environment(appModel)
                 .environment(standby)
         } label: {
-            Image(systemName: standby.state.activeMode?.systemImage ?? "photo.on.rectangle")
+            Image(systemName: standby.state == .active ? "sun.min" : "photo.on.rectangle")
                 .accessibilityLabel("时幕")
         }
         .menuBarExtraStyle(.window)

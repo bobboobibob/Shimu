@@ -9,6 +9,7 @@ struct WallpaperCardView: View {
     let item: WallpaperItem
     let isSelected: Bool
     let boundModes: Set<SystemAppearanceMode>
+    let appearanceAfterApplying: SystemAppearanceMode?
     let isApplying: Bool
     let thumbnailService: WallpaperThumbnailService
     let position: Int
@@ -92,6 +93,7 @@ struct WallpaperCardView: View {
         .accessibilityLabel("\(accessibilityName) 壁纸") // [VERIFY] 保留可识别的文件名并去掉扩展名噪音
         .accessibilityInputLabels([item.displayName, accessibilityName])
         .accessibilityValue(accessibilityValue)
+        .accessibilityHint(applyHint)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("wallpaper.card.\(item.displayName)")
         .contextMenu {
@@ -153,6 +155,11 @@ struct WallpaperCardView: View {
         }
         components.append("第 \(position + 1) 张，共 \(itemCount) 张")
         return components.joined(separator: "，")
+    }
+
+    private var applyHint: String {
+        guard let appearanceAfterApplying else { return "设为桌面壁纸" }
+        return "设为桌面壁纸，并将系统切换为\(appearanceAfterApplying.title)外观"
     }
 
     private func assignmentMenuTitle(for mode: SystemAppearanceMode) -> String {

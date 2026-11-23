@@ -3,6 +3,8 @@ import SwiftUI
 struct WallpaperGridView: View {
     @Environment(ShimuAppModel.self) private var appModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(WallpaperAppearanceFollowPreference.key)
+    private var isAppearanceFollowEnabled = WallpaperAppearanceFollowPreference.defaultValue
     @State private var reorderSession: WallpaperReorderSession?
     @State private var cancellationTask: Task<Void, Never>?
     @State private var targetedItemIDs: Set<WallpaperItem.ID> = []
@@ -21,6 +23,7 @@ struct WallpaperGridView: View {
     var body: some View {
         let displayedItems = displayedItems
         let bindings = appModel.appearanceBindings
+        let currentAppearance = appModel.systemAppearanceMode
         let positionsByID = Dictionary(
             uniqueKeysWithValues: displayedItems.enumerated().map { ($0.element.id, $0.offset) }
         )
@@ -33,6 +36,9 @@ struct WallpaperGridView: View {
                         item: item,
                         isSelected: selectedWallpaperURL?.standardizedFileURL == item.url,
                         boundModes: bindings.modes(boundTo: item.displayName),
+                        appearanceAfterApplying: isAppearanceFollowEnabled
+                            ? bindings.targetAppearance(for: item.displayName, currentMode: currentAppearance)
+                            : nil,
                         isApplying: isApplying,
                         thumbnailService: thumbnailService,
                         position: position,

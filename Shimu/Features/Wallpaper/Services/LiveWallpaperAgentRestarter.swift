@@ -70,8 +70,12 @@ nonisolated enum RunningProcessLookup {
         var nameBuffer = [CChar](repeating: 0, count: 256)
         var matches: Set<pid_t> = []
         for processID in processIDs.prefix(Int(filledCount)) where processID > 0 {
-            guard proc_name(processID, &nameBuffer, UInt32(nameBuffer.count)) > 0,
-                  String(cString: nameBuffer) == name else { continue }
+            let nameLength = proc_name(processID, &nameBuffer, UInt32(nameBuffer.count))
+            guard nameLength > 0,
+                  String(
+                      decoding: nameBuffer.prefix(Int(nameLength)).map { UInt8(bitPattern: $0) },
+                      as: UTF8.self
+                  ) == name else { continue }
 
             var info = proc_bsdshortinfo()
             let infoSize = Int32(MemoryLayout<proc_bsdshortinfo>.size)

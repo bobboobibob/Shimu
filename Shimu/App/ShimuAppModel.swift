@@ -174,6 +174,9 @@ final class ShimuAppModel {
 
         if !isAutomatic { presentedError = nil }
         let failure = await applySingleWallpaper(at: url)
+        if failure == nil {
+            recordAppearanceUsage(of: url)
+        }
         if isAutomatic {
             automaticFollowFailure = failure
         } else if let failure {
@@ -280,32 +283,41 @@ final class ShimuAppModel {
         wallpaperLibrary.persistOrder(reorderedItems)
     }
 
-    func bindWallpaper(_ item: WallpaperItem, to mode: SystemAppearanceMode) {
+    func setAppearanceAssignment(
+        _ isAssigned: Bool,
+        for item: WallpaperItem,
+        mode: SystemAppearanceMode
+    ) {
         guard !isGlobalSystemWriteInProgress,
               case .loaded(_, let items) = wallpaperLibraryState,
               items.contains(where: { $0.id == item.id }) else { return }
 
-        updateAppearanceBinding(item.displayName, for: mode)
-    }
-
-    func clearAppearanceBinding(for mode: SystemAppearanceMode) {
-        guard !isGlobalSystemWriteInProgress else { return }
-        switch wallpaperLibraryState {
-        case .loaded, .empty:
-            updateAppearanceBinding(nil, for: mode)
-        default:
-            return
+        var updatedBindings = appearanceBindings
+        updatedBindings.setFileName(item.displayName, isAssigned: isAssigned, for: mode)
+        if isAssigned, selectedWallpaperURL?.standardizedFileURL == item.url {
+            // The wallpaper on screen was just assigned, so switching back should return to it.
+            updatedBindings.recordUsage(of: item.displayName)
         }
+        commitAppearanceBindings(updatedBindings)
     }
 
     func boundModes(for item: WallpaperItem) -> Set<SystemAppearanceMode> {
         appearanceBindings.modes(boundTo: item.displayName)
     }
 
-    private func updateAppearanceBinding(_ fileName: String?, for mode: SystemAppearanceMode) {
-        guard appearanceBindings.fileName(for: mode) != fileName else { return }
-        appearanceBindings.setFileName(fileName, for: mode)
-        wallpaperLibrary?.persistAppearanceBinding(appearanceBindings)
+    private func recordAppearanceUsage(of url: URL) {
+        guard case .loaded(_, let items) = wallpaperLibraryState,
+              let item = items.first(where: { $0.url == url.standardizedFileURL }) else { return }
+
+        var updatedBindings = appearanceBindings
+        updatedBindings.recordUsage(of: item.displayName)
+        commitAppearanceBindings(updatedBindings)
+    }
+
+    private func commitAppearanceBindings(_ updatedBindings: WallpaperAppearanceBinding) {
+        guard updatedBindings != appearanceBindings else { return }
+        appearanceBindings = updatedBindings
+        wallpaperLibrary?.persistAppearanceBinding(updatedBindings)
     }
 
     private func beginWallpaperLibraryRequest() -> Int {
@@ -350,13 +362,21 @@ final class ShimuAppModel {
 
     private func boundWallpaperURL(for mode: SystemAppearanceMode) -> URL? {
         guard isAppearanceFollowEnabled(),
-              case .loaded(_, let items) = wallpaperLibraryState,
-              let fileName = appearanceBindings.fileName(for: mode) else { return nil }
+              case .loaded(_, let items) = wallpaperLibraryState else { return nil }
+
+        let selectedURL = selectedWallpaperURL?.standardizedFileURL
+        let currentFileName = items.first(where: { $0.url == selectedURL })?.displayName
+        guard let fileName = appearanceBindings.preferredFileName(
+            for: mode,
+            currentFileName: currentFileName,
+            orderedFileNames: items.map(\.displayName)
+        ) else { return nil }
         return items.first(where: { $0.displayName == fileName })?.url
     }
 
     func canApplyBoundWallpaper(for mode: SystemAppearanceMode) -> Bool {
-        boundWallpaperURL(for: mode) != nil
+        guard let url = boundWallpaperURL(for: mode) else { return false }
+        return url != selectedWallpaperURL?.standardizedFileURL
     }
 
     func dismissAutomaticFollowFailure() {
@@ -479,7 +499,7 @@ final class ShimuAppModel {
         case "appearanceExplanation":
             model.wallpaperLibraryState = .loaded(folderName: "测试壁纸", items: [item])
         case "appearanceBinding":
-            library.appearanceBindingToReturn = .fixture(lightFileName: item.displayName)
+            library.appearanceBindingToReturn = .fixture(lightFileNames: [item.displayName])
             model.wallpaperLibraryState = .loaded(folderName: "测试壁纸", items: [item])
             model.appearanceBindings = library.appearanceBindingToReturn
         case "permissionDenied":

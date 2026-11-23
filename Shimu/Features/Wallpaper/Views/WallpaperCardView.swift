@@ -154,11 +154,7 @@ struct WallpaperCardView: View {
     }
 
     private func toggleBinding(for mode: SystemAppearanceMode) {
-        if boundModes.contains(mode) {
-            appModel.clearAppearanceBinding(for: mode)
-        } else {
-            appModel.bindWallpaper(item, to: mode)
-        }
+        appModel.setAppearanceAssignment(!boundModes.contains(mode), for: item, mode: mode)
     }
 
     private func applyWallpaper() {

@@ -34,6 +34,7 @@ macOS UI 测试还必须真实运行，只有 `build-for-testing` 成功不等�
 - Xcode 27.2 构建仍有基线已出现的 AppIntents 元数据提示。UI 会话也记录了无调试器版本的诊断，但实际启动并执行测试；以上通过数取自结果包。未做 Developer ID 签名、公证、Gatekeeper 或分发。
 - 2026-11-22，`codex/wallpaper-appearance-follow` 多张外观壁纸（`fe33110`、`3c4003d`、`9e2aeee`）：最终单元测试 169 项通过、0 失败、0 跳过（`/tmp/ShimuMulti-Final/Unit.xcresult`）。UI 测试仅编译。无签名 Release 构建成功，未安装。
 - 2026-11-23，`codex/wallpaper-appearance-follow` 点选壁纸联动外观（`61e83cb`、`40c0c4e`、`cdb434b`）。最终单元测试 181 项通过、0 失败、0 跳过（`/tmp/ShimuSync-Final/Unit.xcresult`）。UI 测试仅编译，Release 构建成功，未安装。
+- 2026-11-23，`codex/wallpaper-appearance-follow` 换壁纸时应用到所有桌面空间（`64ce211`、`5910b09`、`33ed2bc`、`f737f14`、`615e3f6`）。**自此关闭 App Sandbox**，entitlement 只剩 Apple Events Automation；仍只面向 Developer ID 分发。最终单元测试 205 项通过、0 失败、0 跳过（`/tmp/ShimuSpaces-Final/Unit.xcresult`）。UI 测试仅编译。正常签名 Release（`/tmp/ShimuSpaces-InstallRelease`）严格验签通过、entitlement 与源文件一致，已覆盖安装。机制已在 macOS 27.2 实测；系统壁纸记录为私有格式，大版本更新后需复验。
 
 ### 历史记录：组合移除 S2 完成（2026-10-26）
 

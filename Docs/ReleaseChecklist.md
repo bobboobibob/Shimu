@@ -33,6 +33,7 @@ macOS UI 测试还必须真实运行，只有 `build-for-testing` 成功不等�
 - S4 在本机实测收到浅／深系统外观 KVO；签名 UI 探针已验证设置窗口宽度及真实系统外观页跳转。人工清单与 Space 结果见[真实 Mac 人工验收](ManualMacAcceptance.md#壁纸绑定与外观跟随人工验收)；目前 Space 结论待确认。
 - Xcode 27.2 构建仍有基线已出现的 AppIntents 元数据提示。UI 会话也记录了无调试器版本的诊断，但实际启动并执行测试；以上通过数取自结果包。未做 Developer ID 签名、公证、Gatekeeper 或分发。
 - 2026-11-22，`codex/wallpaper-appearance-follow` 多张外观壁纸（`fe33110`、`3c4003d`、`9e2aeee`）：最终单元测试 169 项通过、0 失败、0 跳过（`/tmp/ShimuMulti-Final/Unit.xcresult`）。UI 测试仅编译。无签名 Release 构建成功，未安装。
+- 2026-11-23，`codex/wallpaper-appearance-follow` 点选壁纸联动外观（`61e83cb`、`40c0c4e`、`cdb434b`）。最终单元测试 181 项通过、0 失败、0 跳过（`/tmp/ShimuSync-Final/Unit.xcresult`）。UI 测试仅编译，Release 构建成功，未安装。
 
 ### 历史记录：组合移除 S2 完成（2026-10-26）
 

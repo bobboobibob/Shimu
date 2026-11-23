@@ -12,6 +12,7 @@ struct StandbyControllerTests {
         let brightness: BuiltInBrightnessControllingSpyingStub
         let externalDisplays: ExternalDisplayControllingSpyingStub
         let snapshotStore: StandbySnapshotStoringSpyingStub
+        let exitShortcut: StandbyExitShortcutMonitoringSpyingStub
         let eventLog: StandbyEventLog
     }
 
@@ -35,11 +36,14 @@ struct StandbyControllerTests {
         externalDisplays.eventLog = eventLog
         let snapshotStore = StandbySnapshotStoringSpyingStub()
         snapshotStore.eventLog = eventLog
+        let exitShortcut = StandbyExitShortcutMonitoringSpyingStub()
+        exitShortcut.eventLog = eventLog
         let controller = StandbyController(
             power: power,
             brightness: brightness,
             externalDisplays: externalDisplays,
-            snapshotStore: snapshotStore
+            snapshotStore: snapshotStore,
+            exitShortcut: exitShortcut
         )
         return Context(
             controller: controller,
@@ -47,6 +51,7 @@ struct StandbyControllerTests {
             brightness: brightness,
             externalDisplays: externalDisplays,
             snapshotStore: snapshotStore,
+            exitShortcut: exitShortcut,
             eventLog: eventLog
         )
     }
@@ -66,7 +71,8 @@ struct StandbyControllerTests {
             "autoBrightness.set(false)",
             "brightness.set(0.0)",
             "displays.disable([3])",
-            "snapshot.save"
+            "snapshot.save",
+            "shortcut.start"
         ])
         #expect(context.snapshotStore.storedSnapshot == originalSnapshot)
         #expect(context.controller.state == .active)
@@ -85,6 +91,7 @@ struct StandbyControllerTests {
 
         // Then
         #expect(Array(context.eventLog.events.dropFirst(eventCountBeforeExit)) == [
+            "shortcut.stop",
             "displays.enable([3])",
             "brightness.set(0.5)",
             "autoBrightness.set(true)",
@@ -278,5 +285,78 @@ struct StandbyControllerTests {
         #expect(context.controller.presentedIssue == .restoreIncomplete)
         #expect(context.controller.state == .inactive)
         #expect(context.power.holdAwakeCallCount == 0)
+    }
+
+    @Test("值守开始后可以连按三下 Esc 退出")
+    func enablesExitShortcutWhileActive() async {
+        // Given
+        let context = makeContext()
+
+        // When
+        await context.controller.enter()
+
+        // Then
+        #expect(context.exitShortcut.isListening)
+        #expect(context.controller.isExitShortcutEnabled)
+    }
+
+    @Test("连按三下 Esc 恢复原来的亮度和显示器")
+    func shortcutEndsStandby() async {
+        // Given
+        let context = makeContext()
+        await context.controller.enter()
+
+        // When
+        context.exitShortcut.trigger()
+        await context.controller.waitForPendingShortcutExit()
+
+        // Then
+        #expect(context.controller.state == .inactive)
+        #expect(context.externalDisplays.enableCalls == [[3]])
+        #expect(context.brightness.setBrightnessCalls == [0, 0.5])
+        #expect(!context.power.isHoldingAwake)
+        #expect(!context.exitShortcut.isListening)
+        #expect(!context.controller.isExitShortcutEnabled)
+    }
+
+    @Test("无法监听按键时仍进入值守并提示")
+    func warnsWhenExitShortcutCannotStart() async {
+        // Given
+        let context = makeContext()
+        context.exitShortcut.startResultToReturn = false
+
+        // When
+        await context.controller.enter()
+
+        // Then
+        #expect(context.controller.state == .active)
+        #expect(!context.controller.isExitShortcutEnabled)
+        #expect(context.controller.presentedIssue == .exitShortcutUnavailable)
+    }
+
+    @Test("没能开始值守时不监听按键")
+    func skipsExitShortcutWhenNothingChanged() async {
+        // Given
+        let context = makeContext()
+        context.brightness.builtInDisplayIDToReturn = nil
+
+        // When
+        await context.controller.enter()
+
+        // Then
+        #expect(context.exitShortcut.startCallCount == 0)
+        #expect(!context.controller.isExitShortcutEnabled)
+    }
+
+    @Test("请求按键权限交给系统")
+    func forwardsAuthorizationRequest() {
+        // Given
+        let context = makeContext()
+
+        // When
+        context.controller.requestExitShortcutAuthorization()
+
+        // Then
+        #expect(context.exitShortcut.requestAuthorizationCallCount == 1)
     }
 }

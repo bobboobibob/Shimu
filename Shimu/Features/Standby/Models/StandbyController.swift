@@ -10,6 +10,8 @@ final class StandbyController {
     static let dimmedBrightness: Float = 0
 
     private(set) var state: StandbyState = .inactive
+    /// True while pressing Esc three times ends standby.
+    private(set) var isExitShortcutEnabled = false
     var presentedIssue: StandbyIssue?
     var isPresentingIssue: Bool {
         get { presentedIssue != nil }
@@ -24,18 +26,27 @@ final class StandbyController {
     @ObservationIgnored private let brightness: any BuiltInBrightnessControlling
     @ObservationIgnored private let externalDisplays: any ExternalDisplayControlling
     @ObservationIgnored private let snapshotStore: any StandbySnapshotStoring
+    @ObservationIgnored private let exitShortcut: any StandbyExitShortcutMonitoring
     @ObservationIgnored private var activeSnapshot: StandbySnapshot?
+    @ObservationIgnored private var shortcutExitTask: Task<Void, Never>?
 
     init(
         power: any SystemPowerControlling,
         brightness: any BuiltInBrightnessControlling,
         externalDisplays: any ExternalDisplayControlling,
-        snapshotStore: any StandbySnapshotStoring
+        snapshotStore: any StandbySnapshotStoring,
+        exitShortcut: any StandbyExitShortcutMonitoring
     ) {
         self.power = power
         self.brightness = brightness
         self.externalDisplays = externalDisplays
         self.snapshotStore = snapshotStore
+        self.exitShortcut = exitShortcut
+    }
+
+    /// Whether macOS allows the Esc shortcut; read it right before starting standby.
+    var isExitShortcutAuthorized: Bool {
+        exitShortcut.isAuthorized
     }
 
     static func live() -> StandbyController {
@@ -49,7 +60,8 @@ final class StandbyController {
             power: LiveSystemPowerController(),
             brightness: LiveBuiltInBrightnessController(),
             externalDisplays: LiveExternalDisplayController(),
-            snapshotStore: StandbySnapshotStore()
+            snapshotStore: StandbySnapshotStore(),
+            exitShortcut: LiveStandbyExitShortcutMonitor()
         )
     }
 
@@ -60,7 +72,8 @@ final class StandbyController {
             power: SystemPowerControllingSpyingStub(),
             brightness: BuiltInBrightnessControllingSpyingStub(),
             externalDisplays: ExternalDisplayControllingSpyingStub(),
-            snapshotStore: StandbySnapshotStoringSpyingStub()
+            snapshotStore: StandbySnapshotStoringSpyingStub(),
+            exitShortcut: StandbyExitShortcutMonitoringSpyingStub()
         )
     }
     #endif
@@ -81,8 +94,20 @@ final class StandbyController {
     func exit() async {
         guard state == .active else { return }
         state = .exiting
+        exitShortcut.stop()
+        isExitShortcutEnabled = false
         await finishRestoring(activeSnapshot)
     }
+
+    func requestExitShortcutAuthorization() {
+        exitShortcut.requestAuthorization()
+    }
+
+    #if DEBUG
+    func waitForPendingShortcutExit() async {
+        await shortcutExitTask?.value
+    }
+    #endif
 
     /// Undoes a standby session that ended without `exit()`, such as a crash or a forced quit.
     /// It retries once; a second failure is reported and the snapshot is dropped.
@@ -137,10 +162,22 @@ final class StandbyController {
         snapshotStore.save(snapshot)
         activeSnapshot = snapshot
         state = .active
+        isExitShortcutEnabled = exitShortcut.start { [weak self] in
+            self?.exitFromShortcut()
+        }
         if !isDimmed {
             presentedIssue = .brightnessUnchanged
         } else if disabledIDs.count < externalIDs.count {
             presentedIssue = .externalDisplaysStillOn
+        } else if !isExitShortcutEnabled {
+            presentedIssue = .exitShortcutUnavailable
+        }
+    }
+
+    private func exitFromShortcut() {
+        guard state == .active else { return }
+        shortcutExitTask = Task { [weak self] in
+            await self?.exit()
         }
     }
 

@@ -17,8 +17,8 @@ rtk plutil -p /tmp/ShimuRuntimeSigned/Build/Products/Debug/Shimu.app/Contents/In
 开始人工验收前必须全部满足：
 
 - 签名 Identifier 为 `com.alcolife.shimu`，Info.plist 已绑定，严格签名验证成功。
-- entitlement 包含 App Sandbox、用户选择只读文件、App-scoped bookmark 和 Apple Events Automation。
-- Apple Events 临时例外只包含 `com.apple.systemevents`，`LSUIElement` 为 `true`。
+- 自 2026-11-23 起不再启用 App Sandbox（需要读写系统壁纸记录并重启 WallpaperAgent）。entitlement 只包含 Apple Events Automation，`LSUIElement` 为 `true`。
+- 首次启动无沙盒版本时，旧沙盒容器中的偏好会一次性迁移到 `~/Library/Preferences/com.alcolife.shimu.plist`（标记键 `sandboxPreferencesMigrated.v1`）。
 - 没有同时运行相同 bundle identifier 的旧 App；当前进程必须来自本轮正常签名 build。
 
 本机 ad-hoc 签名 build 只可证明本机运行能力，不等于 Developer ID、公证、Gatekeeper 或公开分发已经通过。
@@ -71,6 +71,18 @@ S1–S7 已实现。时幕可以为当前图库中的图片分别绑定浅色和
 - [ ] 如果从未授权过时幕控制 System Events：第一次联动先出现时幕的授权说明，点继续后出现 macOS 授权；拒绝授权时显示外观错误提示，已换上的壁纸保留。
 - [ ] macOS 外观设为「自动」时点选深色壁纸：记录系统设置里的外观是否仍为「自动」，以及下一个日出或日落时系统是否切回。该行为与点菜单栏外观按钮一致，只记录结论，不在本方案内修改。
 - [ ] 开启 VoiceOver，聚焦一张会触发联动的卡片，听到「设为桌面壁纸，并将系统切换为深色外观」（或浅色）；聚焦其他卡片听到「设为桌面壁纸」。
+
+## 换壁纸时应用到所有桌面空间（2026-11-23 新增）
+
+机制：`NSWorkspace` 只记录每块屏幕当前可见的空间。开启后，时幕在换壁纸约 1 秒后把最新记录复制到 `~/Library/Application Support/com.apple.wallpaper/Store/Index.plist` 中的每个空间，再结束 WallpaperAgent 让 launchd 重新拉起并读取，最后回读确认。首次写入前，原文件备份在 `~/Library/Application Support/Shimu/Backups/wallpaper-store-original/Index.plist`。结果写入系统日志，子系统 `com.alcolife.shimu`、类别 `AllSpaces`。
+
+- [ ] 升级后首次打开：壁纸库、排序、深浅色归属与外观跟随设置都保留，不需要重新选择文件夹。
+- [ ] 时幕设置 →「桌面空间同步」，打开「换壁纸时应用到所有桌面空间」。在时幕换一张壁纸，约 2 秒后打开调度中心，所有桌面缩略图都已是新壁纸；切到任一桌面时不再出现旧图闪过。
+- [ ] 连续快速点选三张壁纸：只发生一次桌面闪动，所有桌面最终都是最后一张。
+- [ ] 系统外观自动切换、或点菜单栏外观按钮带动换壁纸时，所有桌面同样跟上。
+- [ ] 关闭该开关后换壁纸：只有当前可见的桌面立即变化，其他桌面在进入时同步，与之前一致。
+- [ ] 记录「系统设置 → 墙纸」里「在所有空间中显示」的显示状态（仅记录，不影响效果）。
+- [ ] 如需回滚系统壁纸记录：退出时幕，把备份文件复制回原位置后执行 `killall -KILL WallpaperAgent`。
 
 ## 历史记录：组合移除 S2 完成（2026-10-26）
 

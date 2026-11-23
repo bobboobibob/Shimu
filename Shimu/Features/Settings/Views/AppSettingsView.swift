@@ -6,6 +6,8 @@ struct AppSettingsView: View {
     private var isAppearanceFollowEnabled = WallpaperAppearanceFollowPreference.defaultValue
     @AppStorage(WallpaperSpaceSynchronizationPreference.key)
     private var isSynchronizationEnabled = WallpaperSpaceSynchronizationPreference.defaultValue
+    @AppStorage(WallpaperAllSpacesPreference.key)
+    private var isAllSpacesEnabled = WallpaperAllSpacesPreference.defaultValue
 
     private static let appearanceSettingsURL = URL(
         string: "x-apple.systempreferences:com.apple.Appearance-Settings.extension"
@@ -37,6 +39,17 @@ struct AppSettingsView: View {
                     "进入桌面空间时自动同步壁纸",
                     isOn: $isSynchronizationEnabled
                 )
+
+                Toggle(
+                    "换壁纸时应用到所有桌面空间",
+                    isOn: $isAllSpacesEnabled
+                )
+                .accessibilityIdentifier("settings.allSpaces.toggle")
+
+                Text("效果等同于在系统设置中打开「在所有空间中显示」，切到其他桌面时不再看到旧壁纸。时幕会在换壁纸约 1 秒后重启系统壁纸服务，桌面可能闪一下。若 macOS 更新后不再适用，时幕会停止修改，只在进入桌面空间时同步。")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .formStyle(.grouped)

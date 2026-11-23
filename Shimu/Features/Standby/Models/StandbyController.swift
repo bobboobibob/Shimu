@@ -57,7 +57,13 @@ final class StandbyController {
     }
 
     static func live() -> StandbyController {
-        StandbyController(
+        #if DEBUG
+        if ShimuUITestConfiguration.isEnabled {
+            return uiTestController()
+        }
+        #endif
+
+        return StandbyController(
             power: LiveSystemPowerController(),
             brightness: LiveBuiltInBrightnessController(),
             externalDisplays: LiveExternalDisplayController(),
@@ -66,6 +72,20 @@ final class StandbyController {
             screenUnlockedNotification: Notification.Name("com.apple.screenIsUnlocked")
         )
     }
+
+    #if DEBUG
+    /// UI tests must never dim, disconnect or sleep the real displays.
+    private static func uiTestController() -> StandbyController {
+        StandbyController(
+            power: SystemPowerControllingSpyingStub(),
+            brightness: BuiltInBrightnessControllingSpyingStub(),
+            externalDisplays: ExternalDisplayControllingSpyingStub(),
+            snapshotStore: StandbySnapshotStoringSpyingStub(),
+            notificationCenter: NotificationCenter(),
+            screenUnlockedNotification: Notification.Name("ShimuUITestScreenUnlocked")
+        )
+    }
+    #endif
 
     func enter(_ mode: StandbyMode) async {
         guard state == .inactive else { return }

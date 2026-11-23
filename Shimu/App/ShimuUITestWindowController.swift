@@ -10,9 +10,11 @@ final class ShimuUITestWindowController {
 
     private init() { }
 
-    func show(appModel: ShimuAppModel) {
+    func show(appModel: ShimuAppModel, standby: StandbyController) {
         let hostingController = NSHostingController(
-            rootView: MenuBarRootView().environment(appModel)
+            rootView: MenuBarRootView()
+                .environment(appModel)
+                .environment(standby)
         )
         let window = NSWindow(contentViewController: hostingController)
         window.title = "时幕 UI 测试"

@@ -3,15 +3,23 @@ import SwiftUI
 @main
 struct ShimuApp: App {
     @State private var appModel: ShimuAppModel
+    @State private var standby: StandbyController
 
     init() {
-        if Self.shouldMigrateSandboxPreferences {
+        if Self.isRealUserSession {
             SandboxPreferencesMigration.migrateIfNeeded()
         }
-        let model = ShimuAppModel.live()
+        let standby = StandbyController.live()
+        _standby = State(initialValue: standby)
+        // Restarting WallpaperAgent while displays are being disabled or restored is an untested
+        // combination, so the all-Spaces fan-out waits until standby is fully over.
+        let model = ShimuAppModel.live(isAllSpacesSuspended: { standby.state != .inactive })
         _appModel = State(initialValue: model)
-        model.startAppearanceFollowing()
         Task { @MainActor in
+            if Self.isRealUserSession {
+                await standby.recoverIfNeeded()
+            }
+            model.startAppearanceFollowing()
             await model.restoreWallpaperLibraryIfNeeded()
         }
 
@@ -19,14 +27,14 @@ struct ShimuApp: App {
         if ShimuUITestConfiguration.isEnabled {
             Task { @MainActor in
                 await Task.yield()
-                ShimuUITestWindowController.shared.show(appModel: model)
+                ShimuUITestWindowController.shared.show(appModel: model, standby: standby)
             }
         }
         #endif
     }
 
-    /// Unit-test hosts and UI-test scenarios must not copy the user's real preferences.
-    private static var shouldMigrateSandboxPreferences: Bool {
+    /// Unit-test hosts and UI-test scenarios must not touch the user's real preferences or displays.
+    private static var isRealUserSession: Bool {
         if ShimuRuntimeEnvironment.isHostingUnitTests {
             return false
         }
@@ -39,9 +47,13 @@ struct ShimuApp: App {
     }
 
     var body: some Scene {
-        MenuBarExtra("时幕", systemImage: "photo.on.rectangle") {
+        MenuBarExtra {
             MenuBarRootView()
                 .environment(appModel)
+                .environment(standby)
+        } label: {
+            Image(systemName: standby.state.activeMode?.systemImage ?? "photo.on.rectangle")
+                .accessibilityLabel("时幕")
         }
         .menuBarExtraStyle(.window)
 

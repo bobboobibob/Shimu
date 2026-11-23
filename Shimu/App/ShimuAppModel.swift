@@ -89,7 +89,11 @@ final class ShimuAppModel {
         self.selectedWallpaperURL = selectedWallpaperURL
     }
 
-    static func live() -> ShimuAppModel {
+    /// - Parameter isAllSpacesSuspended: True while something else is reconfiguring the displays; the
+    ///   all-Spaces fan-out restarts WallpaperAgent and must wait until that is over.
+    static func live(
+        isAllSpacesSuspended: @escaping @MainActor () -> Bool = { false }
+    ) -> ShimuAppModel {
         #if DEBUG
         if let scenario = ShimuUITestConfiguration.scenario {
             return uiTestModel(scenario: scenario)
@@ -123,7 +127,9 @@ final class ShimuAppModel {
             wallpaper: spaceSynchronizedApplier,
             allSpaces: LiveWallpaperAllSpacesService(),
             isEnabled: {
-                !ShimuRuntimeEnvironment.isHostingUnitTests && WallpaperAllSpacesPreference.isEnabled()
+                !ShimuRuntimeEnvironment.isHostingUnitTests
+                    && !isAllSpacesSuspended()
+                    && WallpaperAllSpacesPreference.isEnabled()
             }
         )
         let systemAppearance = SystemAppearanceService(runner: LiveAppleScriptRunner())

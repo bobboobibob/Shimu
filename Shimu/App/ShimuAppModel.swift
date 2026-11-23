@@ -107,7 +107,7 @@ final class ShimuAppModel {
             bindingStore: WallpaperAppearanceBindingStore()
         )
         let baseWallpaperApplier = DesktopWallpaperService(client: LiveDesktopWallpaperClient())
-        let wallpaperApplier = SpaceSynchronizedDesktopWallpaperService(
+        let spaceSynchronizedApplier = SpaceSynchronizedDesktopWallpaperService(
             wallpaper: baseWallpaperApplier,
             bookmarkStore: ActiveWallpaperBookmarkStore(),
             resourceAccess: resourceAccess,
@@ -117,7 +117,15 @@ final class ShimuAppModel {
                 WallpaperSpaceSynchronizationPreference.isEnabled()
             }
         )
-        wallpaperApplier.start()
+        spaceSynchronizedApplier.start()
+        // Outermost on purpose: Space-synchronization re-applies must not rewrite the store on every switch.
+        let wallpaperApplier = AllSpacesDesktopWallpaperService(
+            wallpaper: spaceSynchronizedApplier,
+            allSpaces: LiveWallpaperAllSpacesService(),
+            isEnabled: {
+                !ShimuRuntimeEnvironment.isHostingUnitTests && WallpaperAllSpacesPreference.isEnabled()
+            }
+        )
         let systemAppearance = SystemAppearanceService(runner: LiveAppleScriptRunner())
         let thumbnailService = WallpaperThumbnailService()
         return ShimuAppModel(

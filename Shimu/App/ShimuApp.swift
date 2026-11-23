@@ -27,7 +27,7 @@ struct ShimuApp: App {
 
     /// Unit-test hosts and UI-test scenarios must not copy the user's real preferences.
     private static var shouldMigrateSandboxPreferences: Bool {
-        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
+        if ShimuRuntimeEnvironment.isHostingUnitTests {
             return false
         }
         #if DEBUG

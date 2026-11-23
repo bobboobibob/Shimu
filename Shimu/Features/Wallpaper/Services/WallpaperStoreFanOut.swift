@@ -45,17 +45,22 @@ nonisolated enum WallpaperStoreFanOut {
             .compactMap { $0["Desktop"] as? NSDictionary }
             .filter { imagePath(of: $0) == targetPath }
             .max { lastSet(of: $0) < lastSet(of: $1) }
-        guard let source, let sourceContent = source["Content"] as? NSDictionary else {
+        guard let source, let sourceContent = source["Content"] else {
             return .wallpaperNotRecorded
         }
+        let normalizedSourceContent = decodedPropertyList(sourceContent)
 
         var updatedEntries = 0
         for slot in slots {
-            let content = (slot["Desktop"] as? NSDictionary)?["Content"] as? NSDictionary
+            let content = (slot["Desktop"] as? NSDictionary)?["Content"]
             // LastSet/LastUse differ per slot even for the same choice, so only the content decides.
-            guard content?.isEqual(sourceContent) != true else { continue }
-            slot["Desktop"] = source.mutableCopy()
-            updatedEntries += 1
+            // Nested property-list blobs are compared decoded because equal values can encode to different bytes.
+            guard let content,
+                  (decodedPropertyList(content) as AnyObject).isEqual(normalizedSourceContent) else {
+                slot["Desktop"] = source.mutableCopy()
+                updatedEntries += 1
+                continue
+            }
         }
         guard updatedEntries > 0 else { return .alreadyApplied }
 
@@ -83,6 +88,27 @@ nonisolated enum WallpaperStoreFanOut {
             return nil
         }
         return canonicalPath(of: url)
+    }
+
+    /// Replaces every `Data` value that is itself a property list with its decoded form, recursively.
+    private static func decodedPropertyList(_ value: Any) -> Any {
+        switch value {
+        case let data as Data:
+            guard let decoded = try? PropertyListSerialization.propertyList(from: data, format: nil) else {
+                return data
+            }
+            return decodedPropertyList(decoded)
+        case let dictionary as NSDictionary:
+            let result = NSMutableDictionary(capacity: dictionary.count)
+            for (key, nested) in dictionary {
+                result[key] = decodedPropertyList(nested)
+            }
+            return result
+        case let array as NSArray:
+            return array.map(decodedPropertyList) as NSArray
+        default:
+            return value
+        }
     }
 
     private static func canonicalPath(of url: URL) -> String {

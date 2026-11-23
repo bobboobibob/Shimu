@@ -21,9 +21,11 @@ nonisolated final class ShimuAccessibilityUITests: XCTestCase {
 
     @MainActor func testAppearanceBindingAccessibility() throws {
         let app = launch(scenario: "appearanceBinding")
-        let card = element("wallpaper.card.wallpaper-1.jpg", in: app)
-        XCTAssertTrue(card.waitForExistence(timeout: 5))
-        XCTAssertTrue((card.value as? String)?.contains("浅色外观壁纸") == true)
+        for fileName in ["wallpaper-1.jpg", "wallpaper-2.jpg"] {
+            let card = element("wallpaper.card.\(fileName)", in: app)
+            XCTAssertTrue(card.waitForExistence(timeout: 5))
+            XCTAssertTrue((card.value as? String)?.contains("浅色外观壁纸") == true)
+        }
         try audit(app)
     }
 

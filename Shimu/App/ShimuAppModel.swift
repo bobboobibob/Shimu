@@ -499,8 +499,13 @@ final class ShimuAppModel {
         case "appearanceExplanation":
             model.wallpaperLibraryState = .loaded(folderName: "测试壁纸", items: [item])
         case "appearanceBinding":
-            library.appearanceBindingToReturn = .fixture(lightFileNames: [item.displayName])
-            model.wallpaperLibraryState = .loaded(folderName: "测试壁纸", items: [item])
+            let secondItem = WallpaperItem.fixture(
+                url: URL(fileURLWithPath: "/tmp/wallpaper-2.jpg")
+            )
+            library.appearanceBindingToReturn = .fixture(
+                lightFileNames: [item.displayName, secondItem.displayName]
+            )
+            model.wallpaperLibraryState = .loaded(folderName: "测试壁纸", items: [item, secondItem])
             model.appearanceBindings = library.appearanceBindingToReturn
         case "permissionDenied":
             model.wallpaperLibraryState = .loaded(folderName: "测试壁纸", items: [item])

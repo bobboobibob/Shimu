@@ -23,7 +23,7 @@ struct AppSettingsView: View {
                 )
                 .accessibilityLabel(Text(Self.followToggleTitle))
 
-                Text("在壁纸库中右键任意壁纸，可将它设为浅色或深色外观壁纸。将 macOS 外观设为「自动」后，每次系统切换深浅色，时幕都会换上对应壁纸。")
+                Text("在壁纸库中右键壁纸，勾选「用于浅色外观」或「用于深色外观」。每种外观都可勾选多张。切换外观时，若当前壁纸适用，会继续使用。否则优先换回该外观上次用过的壁纸，首次使用时按图库顺序选择。将 macOS 外观设为「自动」即可随系统切换。")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

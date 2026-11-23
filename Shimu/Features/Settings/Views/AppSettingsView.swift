@@ -10,7 +10,7 @@ struct AppSettingsView: View {
     private static let appearanceSettingsURL = URL(
         string: "x-apple.systempreferences:com.apple.Appearance-Settings.extension"
     )
-    private static let followToggleTitle: LocalizedStringKey = "系统外观变化时自动切换壁纸"
+    private static let followToggleTitle: LocalizedStringKey = "壁纸与深浅色外观联动"
 
     var body: some View {
         Form {
@@ -23,7 +23,7 @@ struct AppSettingsView: View {
                 )
                 .accessibilityLabel(Text(Self.followToggleTitle))
 
-                Text("在壁纸库中右键壁纸，勾选「用于浅色外观」或「用于深色外观」。每种外观都可勾选多张。切换外观时，若当前壁纸适用，会继续使用。否则优先换回该外观上次用过的壁纸，首次使用时按图库顺序选择。将 macOS 外观设为「自动」即可随系统切换。")
+                Text("在壁纸库中右键壁纸，勾选「用于浅色外观」或「用于深色外观」。每种外观都可选多张。点选只勾了一种外观的壁纸，系统会随之切换外观。系统切换外观时，若当前壁纸适用就继续使用，否则优先换回该外观上次用过的壁纸。")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

@@ -5,6 +5,8 @@ struct WallpaperCardView: View {
     @Environment(ShimuAppModel.self) private var appModel
     @State private var thumbnail: CGImage?
     @State private var hasThumbnailFailure = false
+    /// The appearance badge only shows under the pointer so the grid stays clean.
+    @State private var isHovering = false
 
     let item: WallpaperItem
     let isSelected: Bool
@@ -69,17 +71,21 @@ struct WallpaperCardView: View {
                     }
                 }
                 .overlay(alignment: .topTrailing) {
-                    if let bindingSystemImage {
-                        Image(systemName: bindingSystemImage)
-                            .font(.caption)
-                            .symbolVariant(.fill)
-                            .foregroundStyle(.primary)
-                            .padding(5)
-                            .background(.thickMaterial, in: .circle)
-                            .padding(6)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
+                    Group {
+                        if isHovering, let bindingSystemImage {
+                            Image(systemName: bindingSystemImage)
+                                .font(.caption)
+                                .symbolVariant(.fill)
+                                .foregroundStyle(.primary)
+                                .padding(5)
+                                .background(.thickMaterial, in: .circle)
+                                .padding(6)
+                                .transition(.opacity)
+                        }
                     }
+                    .animation(.easeOut(duration: 0.15), value: isHovering)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                 }
                 .compositingGroup()
                 .clipShape(.rect(cornerRadius: 8))
@@ -89,6 +95,7 @@ struct WallpaperCardView: View {
                 }
         }
         .buttonStyle(.plain)
+        .onHover { isHovering = $0 }
         .disabled(isApplying)
         .accessibilityLabel("\(accessibilityName) 壁纸") // [VERIFY] 保留可识别的文件名并去掉扩展名噪音
         .accessibilityInputLabels([item.displayName, accessibilityName])

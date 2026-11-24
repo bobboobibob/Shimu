@@ -136,6 +136,22 @@ rtk ditto -c -k --keepParent /tmp/ShimuExport/Shimu.app /tmp/Shimu-stapled.zip
 
 ## 6. 安装与回滚
 
+### 本机覆盖安装的签名
+
+本机安装必须用 Apple Development 证书签名，不能用临时签名（Sign to Run Locally）。临时签名的指定要求是 cdhash，每次构建都会变；「输入监控」「自动化」等隐私授权按指定要求匹配，换版本后系统设置里开关仍显示打开，实际却判为未授权（2026-11-23 实测：授权记录 cdhash `0c52722e…`，新装版本 `d1a7b2c7…`，`CGPreflightListenEventAccess` 返回 false）。
+
+```bash
+rtk xcodebuild -project Shimu.xcodeproj -scheme Shimu -configuration Release \
+  -destination 'platform=macOS,arch=arm64' -derivedDataPath /tmp/Shimu-InstallRelease \
+  CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=<YOUR_TEAM_ID> CODE_SIGN_IDENTITY="Apple Development" \
+  PROVISIONING_PROFILE_SPECIFIER= CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO build
+codesign -dr - /tmp/Shimu-InstallRelease/Build/Products/Release/Shimu.app
+```
+
+`designated` 必须是 `identifier "com.alcolife.shimu" and anchor apple generic and certificate leaf[subject.CN] = ...`，出现 `cdhash H"..."` 说明仍是临时签名，不得安装。从临时签名首次切到证书签名时，旧授权记录不再匹配，需要 `tccutil reset ListenEvent com.alcolife.shimu` 后重新授权一次；此后更新不再丢授权。
+
+### 发布验收
+
 - 在另一台未安装 Xcode 的真实 Mac 解压并首次启动。
 - 验证 Gatekeeper、文件夹选择、Automation 授权、壁纸、独立外观切换及 Space 同步；确认组合入口已移除。
 - 按人工验收文档检查绑定设置和角标、外部切换外观后的壁纸、重启对账、菜单栏单次写入、自动跟随开关，以及进入另一桌面 Space 时的壁纸。记录 Space 是否在未操作系统「在所有空间中显示」的情况下跟随。

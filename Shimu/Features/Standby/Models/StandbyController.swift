@@ -43,10 +43,15 @@ final class StandbyController {
     @ObservationIgnored private let displayChangeSettleDelay: Duration
     /// MonitorControl and macOS reset display colors on every reconfiguration, so dim-all standby checks often.
     @ObservationIgnored private let colorDimmingCheckInterval: Duration
+    /// How long dim-all standby keeps re-dimming quickly after a display change, while macOS and display
+    /// utilities are still resetting brightness and colors.
+    @ObservationIgnored private let displayChangeBurstDuration: Duration
+    private static let displayChangeBurstInterval: Duration = .milliseconds(100)
     @ObservationIgnored private var activeSnapshot: StandbySnapshot?
     @ObservationIgnored private var shortcutExitTask: Task<Void, Never>?
     @ObservationIgnored private var displayChangeTask: Task<Void, Never>?
     @ObservationIgnored private var colorDimmingTask: Task<Void, Never>?
+    @ObservationIgnored private var displayChangeBurstTask: Task<Void, Never>?
     /// Displays whose colors are dimmed. Not saved: macOS restores the colors if Shimu crashes.
     @ObservationIgnored private var colorDimmedDisplayIDs: Set<CGDirectDisplayID> = []
 
@@ -60,7 +65,8 @@ final class StandbyController {
         snapshotStore: any StandbySnapshotStoring,
         exitShortcut: any StandbyExitShortcutMonitoring,
         displayChangeSettleDelay: Duration = .seconds(1),
-        colorDimmingCheckInterval: Duration = .seconds(2)
+        colorDimmingCheckInterval: Duration = .seconds(2),
+        displayChangeBurstDuration: Duration = .seconds(3)
     ) {
         self.power = power
         self.brightness = brightness
@@ -72,6 +78,7 @@ final class StandbyController {
         self.exitShortcut = exitShortcut
         self.displayChangeSettleDelay = displayChangeSettleDelay
         self.colorDimmingCheckInterval = colorDimmingCheckInterval
+        self.displayChangeBurstDuration = displayChangeBurstDuration
     }
 
     /// Whether macOS allows the Esc shortcut; read it right before starting standby.
@@ -159,6 +166,8 @@ final class StandbyController {
         isExitShortcutEnabled = false
         colorDimmingTask?.cancel()
         colorDimmingTask = nil
+        displayChangeBurstTask?.cancel()
+        displayChangeBurstTask = nil
         // A dimming pass already talking to a monitor must finish before its brightness is restored.
         displayChangeTask?.cancel()
         await displayChangeTask?.value
@@ -289,39 +298,29 @@ final class StandbyController {
     }
 
     /// Records the original brightness of each display that is on and not yet recorded, then dims every
-    /// display that is on. Runs at the start of dim-all standby and again whenever a display turns on.
+    /// display that is on. Runs at the start of dim-all standby and again after a display change.
     private func dimActiveDisplays() async -> DimmingResult {
         var result = DimmingResult()
-        guard var snapshot = activeSnapshot else { return result }
+        guard activeSnapshot != nil else { return result }
         let activeIDs = displayChanges.activeDisplayIDs()
         let builtInID = brightness.builtInDisplayID()
 
-        var didRecord = false
-        if let builtInID, activeIDs.contains(builtInID), snapshot.builtInDisplay == nil,
-           let currentBrightness = brightness.brightness(of: builtInID) {
-            snapshot.builtInDisplay = StandbySnapshot.BuiltInDisplayState(
-                displayID: builtInID,
-                brightness: currentBrightness,
-                isAutoBrightnessEnabled: brightness.isAutoBrightnessEnabled(of: builtInID)
-            )
-            didRecord = true
-        }
-        for displayID in activeIDs where displayID != builtInID {
-            guard !snapshot.dimmedExternalDisplays.contains(where: { $0.displayID == displayID }) else {
-                continue
-            }
+        // Recordings go straight into `activeSnapshot`: the quick re-dimming after a display change may
+        // record the built-in display while this pass waits for a monitor.
+        var didRecord = recordBuiltInDisplayIfNeeded(activeIDs: activeIDs)
+        for displayID in activeIDs where displayID != builtInID && !isRecordedExternal(displayID) {
             // A monitor without DDC is still dimmed through its colors below.
             guard let currentBrightness = await externalBrightness.brightness(of: displayID) else {
                 continue
             }
-            snapshot.dimmedExternalDisplays.append(
+            guard isDimmingAllowed, !isRecordedExternal(displayID) else { continue }
+            activeSnapshot?.dimmedExternalDisplays.append(
                 StandbySnapshot.ExternalDisplayState(displayID: displayID, brightness: currentBrightness)
             )
             didRecord = true
         }
         // The session may have ended while a monitor was answering.
-        guard isDimmingAllowed else { return result }
-        activeSnapshot = snapshot
+        guard isDimmingAllowed, let snapshot = activeSnapshot else { return result }
         if didRecord {
             // Saved before anything changes, so the next launch can undo a crash halfway through.
             snapshotStore.save(snapshot)
@@ -341,8 +340,7 @@ final class StandbyController {
                 guard isDimmingAllowed else { break }
             }
             // The lowest backlight is still readable on most monitors; darken the colors as well.
-            if gamma.dim(displayID, by: Self.externalColorDimming) {
-                colorDimmedDisplayIDs.insert(displayID)
+            if dimColors(of: displayID) {
                 isDimmed = true
             }
             if isDimmed {
@@ -354,6 +352,75 @@ final class StandbyController {
         return result
     }
 
+    /// Records the built-in display's original brightness the first time it is on during this session.
+    /// Saves the snapshot and turns auto-brightness off right away. Returns true when it recorded.
+    private func recordBuiltInDisplayIfNeeded(activeIDs: [CGDirectDisplayID]) -> Bool {
+        guard activeSnapshot?.builtInDisplay == nil,
+              let builtInID = brightness.builtInDisplayID(),
+              activeIDs.contains(builtInID),
+              let currentBrightness = brightness.brightness(of: builtInID) else {
+            return false
+        }
+        let builtIn = StandbySnapshot.BuiltInDisplayState(
+            displayID: builtInID,
+            brightness: currentBrightness,
+            isAutoBrightnessEnabled: brightness.isAutoBrightnessEnabled(of: builtInID)
+        )
+        activeSnapshot?.builtInDisplay = builtIn
+        return true
+    }
+
+    private func isRecordedExternal(_ displayID: CGDirectDisplayID) -> Bool {
+        activeSnapshot?.dimmedExternalDisplays.contains { $0.displayID == displayID } == true
+    }
+
+    private func dimColors(of displayID: CGDirectDisplayID) -> Bool {
+        guard gamma.dim(displayID, by: Self.externalColorDimming) else { return false }
+        colorDimmedDisplayIDs.insert(displayID)
+        return true
+    }
+
+    /// Fast, local re-dimming for the seconds after a display change: the built-in display's brightness
+    /// and every external display's colors. DDC is left to the slower pass, since each write takes tens
+    /// of milliseconds on the monitor's bus.
+    private func reapplyQuickDimming() {
+        guard state == .active, mode == .dimAll else { return }
+        let activeIDs = displayChanges.activeDisplayIDs()
+        if recordBuiltInDisplayIfNeeded(activeIDs: activeIDs), let snapshot = activeSnapshot {
+            // Saved before anything changes, so the next launch can undo a crash halfway through.
+            snapshotStore.save(snapshot)
+            if let builtIn = snapshot.builtInDisplay, builtIn.isAutoBrightnessEnabled == true {
+                _ = brightness.setAutoBrightnessEnabled(false, of: builtIn.displayID)
+            }
+        }
+        let builtInID = activeSnapshot?.builtInDisplay?.displayID
+        if let builtInID, activeIDs.contains(builtInID),
+           (brightness.brightness(of: builtInID) ?? 1) > Self.dimmedBrightness + 0.01 {
+            _ = brightness.setBrightness(Self.dimmedBrightness, of: builtInID)
+        }
+        let builtInDisplayID = brightness.builtInDisplayID()
+        for displayID in activeIDs where displayID != builtInDisplayID {
+            _ = dimColors(of: displayID)
+        }
+    }
+
+    private func startDisplayChangeBurst() {
+        displayChangeBurstTask?.cancel()
+        reapplyQuickDimming()
+        displayChangeBurstTask = Task { [weak self, displayChangeBurstDuration] in
+            let clock = ContinuousClock()
+            let deadline = clock.now + displayChangeBurstDuration
+            while clock.now < deadline {
+                do {
+                    try await Task.sleep(for: Self.displayChangeBurstInterval)
+                } catch {
+                    return
+                }
+                self?.reapplyQuickDimming()
+            }
+        }
+    }
+
     private var isDimmingAllowed: Bool {
         state == .entering || (state == .active && mode == .dimAll)
     }
@@ -362,6 +429,11 @@ final class StandbyController {
 
     private func displaysDidChange() {
         refreshDisplayAvailability()
+        if state == .active, mode == .dimAll {
+            // macOS lights the built-in display at its usual brightness and MonitorControl resets colors
+            // right now and again a second later; re-dim at once and keep at it for a few seconds.
+            startDisplayChangeBurst()
+        }
         // Passes run one after another so two of them never record the same display.
         let previousTask = displayChangeTask
         previousTask?.cancel()
@@ -443,6 +515,8 @@ final class StandbyController {
     private func finishRestoring(_ snapshot: StandbySnapshot?) async {
         colorDimmingTask?.cancel()
         colorDimmingTask = nil
+        displayChangeBurstTask?.cancel()
+        displayChangeBurstTask = nil
         for displayID in colorDimmedDisplayIDs {
             gamma.restore(displayID)
         }

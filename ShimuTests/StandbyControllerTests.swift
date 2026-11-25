@@ -56,7 +56,8 @@ struct StandbyControllerTests {
             snapshotStore: snapshotStore,
             exitShortcut: exitShortcut,
             displayChangeSettleDelay: .zero,
-            colorDimmingCheckInterval: .seconds(3600)
+            colorDimmingCheckInterval: .seconds(3600),
+            displayChangeBurstDuration: .zero
         )
         controller.startMonitoringDisplays()
         return Context(
@@ -472,10 +473,48 @@ struct StandbyControllerTests {
         await context.controller.waitForPendingDisplayChange()
 
         // Then
-        #expect(context.brightness.setBrightnessCalls == [0])
-        #expect(context.brightness.setAutoBrightnessCalls == [false])
+        #expect(!context.brightness.setBrightnessCalls.isEmpty)
+        #expect(context.brightness.setBrightnessCalls.allSatisfy { $0 == 0 })
+        #expect(context.brightness.setAutoBrightnessCalls.allSatisfy { !$0 })
         #expect(context.snapshotStore.storedSnapshot == dimAllSnapshot)
         #expect(context.controller.state == .active)
+    }
+
+    @Test("开盖瞬间立刻压暗内建屏和外接屏画面，不等一秒")
+    func dimAllRedimsImmediatelyWhenLidOpens() async {
+        // Given
+        let context = makeContext()
+        context.displayChanges.activeDisplayIDsToReturn = [3]
+        await context.controller.enter(.dimAll)
+        let gammaCallCount = context.gamma.dimCallCount
+
+        // When
+        context.displayChanges.activeDisplayIDsToReturn = [1, 3]
+        context.displayChanges.trigger()
+
+        // Then
+        #expect(context.brightness.setBrightnessCalls == [0])
+        #expect(context.brightness.setAutoBrightnessCalls == [false])
+        #expect(context.gamma.dimCallCount == gammaCallCount + 1)
+        #expect(context.snapshotStore.storedSnapshot?.builtInDisplay == dimAllSnapshot.builtInDisplay)
+        await context.controller.waitForPendingDisplayChange()
+    }
+
+    @Test("开盖后已经调暗的内建屏不重复写亮度")
+    func quickRedimSkipsBuiltInDisplayAlreadyDark() async {
+        // Given
+        let context = makeContext()
+        await context.controller.enter(.dimAll)
+        context.brightness.brightnessToReturn = 0
+        let setCallCount = context.brightness.setBrightnessCalls.count
+
+        // When
+        context.displayChanges.trigger()
+
+        // Then
+        #expect(context.brightness.setBrightnessCalls.count == setCallCount)
+        #expect(context.snapshotStore.storedSnapshot == dimAllSnapshot)
+        await context.controller.waitForPendingDisplayChange()
     }
 
     @Test("屏幕变化后重新压暗，但不覆盖记下的原亮度")

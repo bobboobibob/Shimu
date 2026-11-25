@@ -9,4 +9,8 @@ protocol DisplayGammaControlling {
     /// reset the colors, and does nothing otherwise.
     func dim(_ displayID: CGDirectDisplayID, by factor: Float) -> Bool
     func restore(_ displayID: CGDirectDisplayID)
+    /// Tells display utilities that display colors changed, so they re-read the normal colors. MonitorControl
+    /// samples its baseline about a second after each reconfiguration; if that happened while standby had the
+    /// colors dimmed, it keeps treating the dimmed colors as full brightness until it samples again.
+    func announceColorsRestored()
 }

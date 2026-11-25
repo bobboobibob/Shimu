@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 
 @MainActor
 final class LiveDisplayGammaController: DisplayGammaControlling {
@@ -22,6 +23,9 @@ final class LiveDisplayGammaController: DisplayGammaControlling {
     }
 
     private static let capacity: UInt32 = 256
+    /// The value of ColorSync's `kColorSyncDisplayDeviceProfilesNotification`, which macOS posts when a
+    /// display's color profile changes. The C global is not concurrency-safe to read, so it is spelled out.
+    private static let displayProfileNotification = Notification.Name("com.apple.ColorSync.DisplayProfileNotification")
     private var dimmings: [CGDirectDisplayID: Dimming] = [:]
 
     func dim(_ displayID: CGDirectDisplayID, by factor: Float) -> Bool {
@@ -44,6 +48,16 @@ final class LiveDisplayGammaController: DisplayGammaControlling {
     func restore(_ displayID: CGDirectDisplayID) {
         guard let dimming = dimmings.removeValue(forKey: displayID) else { return }
         _ = Self.apply(dimming.original, to: displayID)
+    }
+
+    func announceColorsRestored() {
+        // MonitorControl answers it by clearing its own dimming and, a second later, sampling the colors again.
+        DistributedNotificationCenter.default().postNotificationName(
+            Self.displayProfileNotification,
+            object: nil,
+            userInfo: nil,
+            deliverImmediately: true
+        )
     }
 
     private static func table(of displayID: CGDirectDisplayID) -> Table? {

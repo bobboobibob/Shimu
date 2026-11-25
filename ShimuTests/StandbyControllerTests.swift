@@ -219,6 +219,7 @@ struct StandbyControllerTests {
         #expect(context.brightness.setBrightnessCalls == [0.5])
         #expect(context.brightness.setAutoBrightnessCalls == [true])
         #expect(context.snapshotStore.storedSnapshot == nil)
+        #expect(context.eventLog.events.contains("gamma.announce"))
         #expect(context.controller.state == .inactive)
         #expect(context.controller.presentedIssue == nil)
     }
@@ -451,6 +452,7 @@ struct StandbyControllerTests {
             "ddc.set(3, 60)",
             "brightness.set(0.5)",
             "autoBrightness.set(true)",
+            "gamma.announce",
             "power.release",
             "snapshot.clear"
         ])
@@ -703,5 +705,18 @@ struct StandbyControllerTests {
         // Then
         #expect(context.eventLog.events.count == eventCount)
         #expect(context.controller.state == .active)
+    }
+
+    @Test("断开外接屏的值守结束时不通知颜色变化")
+    func disconnectExitDoesNotAnnounceColors() async {
+        // Given
+        let context = makeContext()
+        await context.controller.enter(.disconnectExternal)
+
+        // When
+        await context.controller.exit()
+
+        // Then
+        #expect(!context.eventLog.events.contains("gamma.announce"))
     }
 }

@@ -21,5 +21,9 @@ final class DisplayGammaControllingSpyingStub: DisplayGammaControlling {
         eventLog?.record("gamma.restore(\(displayID))")
         dimmedDisplayIDs.remove(displayID)
     }
+
+    func announceColorsRestored() {
+        eventLog?.record("gamma.announce")
+    }
 }
 #endif

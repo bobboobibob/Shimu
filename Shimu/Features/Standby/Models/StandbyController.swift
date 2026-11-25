@@ -204,6 +204,9 @@ final class StandbyController {
         guard state == .inactive, let snapshot = snapshotStore.load() else { return }
         state = .exiting
         let remaining = await restore(snapshot)
+        // macOS restored the colors when Shimu quit, but a display utility may still hold the dimmed
+        // colors as its baseline.
+        gamma.announceColorsRestored()
         state = .inactive
         if let pending = remaining.flatMap(pendingPart) {
             snapshotStore.save(pending)
@@ -517,11 +520,16 @@ final class StandbyController {
         colorDimmingTask = nil
         displayChangeBurstTask?.cancel()
         displayChangeBurstTask = nil
+        let hadColorDimming = !colorDimmedDisplayIDs.isEmpty
         for displayID in colorDimmedDisplayIDs {
             gamma.restore(displayID)
         }
         colorDimmedDisplayIDs = []
         let remaining = await restore(snapshot)
+        if hadColorDimming {
+            // Lid changes during standby make MonitorControl adopt the dimmed colors as its full brightness.
+            gamma.announceColorsRestored()
+        }
         power.releaseAwake()
         activeSnapshot = nil
         mode = nil

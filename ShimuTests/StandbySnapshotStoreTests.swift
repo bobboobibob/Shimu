@@ -92,4 +92,40 @@ struct StandbySnapshotStoreTests {
         #expect(isEmpty)
         #expect(!snapshot.isEmpty)
     }
+
+    @Test("调暗过的外接显示器也能原样读回")
+    func savesAndLoadsDimmedExternalDisplays() throws {
+        // Given
+        let context = try makeDefaults(named: "dimmed-external")
+        defer { context.defaults.removePersistentDomain(forName: context.suiteName) }
+        let store = StandbySnapshotStore(defaults: context.defaults)
+        let dimmedSnapshot = StandbySnapshot(
+            builtInDisplay: nil,
+            disabledDisplayIDs: [],
+            dimmedExternalDisplays: [StandbySnapshot.ExternalDisplayState(displayID: 3, brightness: 60)]
+        )
+
+        // When
+        store.save(dimmedSnapshot)
+
+        // Then
+        #expect(store.load() == dimmedSnapshot)
+        #expect(!dimmedSnapshot.isEmpty)
+    }
+
+    @Test("旧版本保存的快照仍能读出")
+    func loadsSnapshotSavedBeforeDimAllMode() throws {
+        // Given
+        let context = try makeDefaults(named: "legacy")
+        defer { context.defaults.removePersistentDomain(forName: context.suiteName) }
+        let legacyJSON = #"{"builtInDisplay":{"displayID":1,"brightness":0.5,"isAutoBrightnessEnabled":true},"disabledDisplayIDs":[3]}"#
+        context.defaults.set(Data(legacyJSON.utf8), forKey: StandbySnapshotStore.key)
+        let store = StandbySnapshotStore(defaults: context.defaults)
+
+        // When
+        let loaded = store.load()
+
+        // Then
+        #expect(loaded == snapshot)
+    }
 }

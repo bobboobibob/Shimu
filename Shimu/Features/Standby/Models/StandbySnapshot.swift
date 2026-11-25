@@ -10,10 +10,37 @@ nonisolated struct StandbySnapshot: Codable, Equatable, Sendable {
         var isAutoBrightnessEnabled: Bool?
     }
 
+    struct ExternalDisplayState: Codable, Equatable, Sendable {
+        var displayID: CGDirectDisplayID
+        /// Raw DDC brightness before standby.
+        var brightness: UInt16
+    }
+
     var builtInDisplay: BuiltInDisplayState?
     var disabledDisplayIDs: [CGDirectDisplayID]
+    /// External monitors dimmed over DDC by the dim-all mode.
+    var dimmedExternalDisplays: [ExternalDisplayState] = []
 
     var isEmpty: Bool {
-        builtInDisplay == nil && disabledDisplayIDs.isEmpty
+        builtInDisplay == nil && disabledDisplayIDs.isEmpty && dimmedExternalDisplays.isEmpty
+    }
+}
+
+extension StandbySnapshot {
+    private enum CodingKeys: String, CodingKey {
+        case builtInDisplay
+        case disabledDisplayIDs
+        case dimmedExternalDisplays
+    }
+
+    /// Snapshots saved before the dim-all mode have no `dimmedExternalDisplays`.
+    nonisolated init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        builtInDisplay = try container.decodeIfPresent(BuiltInDisplayState.self, forKey: .builtInDisplay)
+        disabledDisplayIDs = try container.decode([CGDirectDisplayID].self, forKey: .disabledDisplayIDs)
+        dimmedExternalDisplays = try container.decodeIfPresent(
+            [ExternalDisplayState].self,
+            forKey: .dimmedExternalDisplays
+        ) ?? []
     }
 }

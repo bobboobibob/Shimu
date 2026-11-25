@@ -12,6 +12,7 @@ struct StandbyControllerTests {
         let brightness: BuiltInBrightnessControllingSpyingStub
         let externalDisplays: ExternalDisplayControllingSpyingStub
         let externalBrightness: ExternalBrightnessControllingSpyingStub
+        let gamma: DisplayGammaControllingSpyingStub
         let displayChanges: DisplayChangeMonitoringSpyingStub
         let snapshotStore: StandbySnapshotStoringSpyingStub
         let exitShortcut: StandbyExitShortcutMonitoringSpyingStub
@@ -38,6 +39,8 @@ struct StandbyControllerTests {
         externalDisplays.eventLog = eventLog
         let externalBrightness = ExternalBrightnessControllingSpyingStub()
         externalBrightness.eventLog = eventLog
+        let gamma = DisplayGammaControllingSpyingStub()
+        gamma.eventLog = eventLog
         let displayChanges = DisplayChangeMonitoringSpyingStub()
         let snapshotStore = StandbySnapshotStoringSpyingStub()
         snapshotStore.eventLog = eventLog
@@ -48,10 +51,12 @@ struct StandbyControllerTests {
             brightness: brightness,
             externalDisplays: externalDisplays,
             externalBrightness: externalBrightness,
+            gamma: gamma,
             displayChanges: displayChanges,
             snapshotStore: snapshotStore,
             exitShortcut: exitShortcut,
-            displayChangeSettleDelay: .zero
+            displayChangeSettleDelay: .zero,
+            colorDimmingCheckInterval: .seconds(3600)
         )
         controller.startMonitoringDisplays()
         return Context(
@@ -60,6 +65,7 @@ struct StandbyControllerTests {
             brightness: brightness,
             externalDisplays: externalDisplays,
             externalBrightness: externalBrightness,
+            gamma: gamma,
             displayChanges: displayChanges,
             snapshotStore: snapshotStore,
             exitShortcut: exitShortcut,
@@ -417,6 +423,7 @@ struct StandbyControllerTests {
             "autoBrightness.set(false)",
             "brightness.set(0.0)",
             "ddc.set(3, 0)",
+            "gamma.dim(3)",
             "shortcut.start"
         ])
         #expect(context.snapshotStore.storedSnapshot == dimAllSnapshot)
@@ -439,6 +446,7 @@ struct StandbyControllerTests {
         // Then
         #expect(Array(context.eventLog.events.dropFirst(eventCountBeforeExit)) == [
             "shortcut.stop",
+            "gamma.restore(3)",
             "ddc.set(3, 60)",
             "brightness.set(0.5)",
             "autoBrightness.set(true)",
@@ -543,8 +551,8 @@ struct StandbyControllerTests {
         #expect(context.snapshotStore.storedSnapshot == dimAllSnapshot)
     }
 
-    @Test("外接屏不接受调节亮度时仍开始值守并提示")
-    func dimAllWarnsWhenExternalDisplayIgnoresDDC() async {
+    @Test("外接屏不支持 DDC 时只压暗画面，照常值守")
+    func dimAllFallsBackToColorDimmingWithoutDDC() async {
         // Given
         let context = makeContext()
         context.externalBrightness.brightnessByDisplayID = [:]
@@ -554,9 +562,56 @@ struct StandbyControllerTests {
 
         // Then
         #expect(context.controller.state == .active)
+        #expect(context.controller.presentedIssue == nil)
+        #expect(context.gamma.dimmedDisplayIDs == [3])
+        #expect(!context.eventLog.events.contains { $0.hasPrefix("ddc.set") })
+        #expect(context.snapshotStore.storedSnapshot?.dimmedExternalDisplays == [])
+    }
+
+    @Test("外接屏背光和画面都调不暗时仍开始值守并提示")
+    func dimAllWarnsWhenExternalDisplayCannotDim() async {
+        // Given
+        let context = makeContext()
+        context.externalBrightness.brightnessByDisplayID = [:]
+        context.gamma.dimResultToReturn = false
+
+        // When
+        await context.controller.enter(.dimAll)
+
+        // Then
+        #expect(context.controller.state == .active)
         #expect(context.controller.presentedIssue == .externalBrightnessUnchanged)
         #expect(context.brightness.setBrightnessCalls == [0])
-        #expect(context.snapshotStore.storedSnapshot?.dimmedExternalDisplays == [])
+    }
+
+    @Test("画面压暗被别的软件重置后重新压暗")
+    func dimAllReappliesColorDimming() async {
+        // Given
+        let context = makeContext()
+        await context.controller.enter(.dimAll)
+        let dimCallCount = context.gamma.dimCallCount
+
+        // When
+        context.controller.reapplyColorDimming()
+
+        // Then
+        #expect(context.gamma.dimCallCount == dimCallCount + 1)
+    }
+
+    @Test("结束值守后不再重新压暗画面")
+    func colorDimmingStopsAfterExit() async {
+        // Given
+        let context = makeContext()
+        await context.controller.enter(.dimAll)
+        await context.controller.exit()
+        let dimCallCount = context.gamma.dimCallCount
+
+        // When
+        context.controller.reapplyColorDimming()
+
+        // Then
+        #expect(context.gamma.dimCallCount == dimCallCount)
+        #expect(context.gamma.dimmedDisplayIDs.isEmpty)
     }
 
     @Test("一块屏都没调暗时不开始值守")
@@ -565,6 +620,7 @@ struct StandbyControllerTests {
         let context = makeContext()
         context.displayChanges.activeDisplayIDsToReturn = [3]
         context.externalBrightness.setBrightnessResultToReturn = false
+        context.gamma.dimResultToReturn = false
 
         // When
         await context.controller.enter(.dimAll)

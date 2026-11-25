@@ -10,6 +10,9 @@ final class StandbyController {
     static let dimmedBrightness: Float = 0
     /// External monitor backlight during dim-all standby, in raw DDC units.
     static let dimmedExternalBrightness: UInt16 = 0
+    /// Extra dimming of an external display's colors below its lowest backlight. Matches MonitorControl's
+    /// darkest combined brightness, which scales the colors to 15%.
+    static let externalColorDimming: Float = 0.15
 
     private(set) var state: StandbyState = .inactive
     /// The mode of the running session; nil while inactive.
@@ -32,33 +35,43 @@ final class StandbyController {
     @ObservationIgnored private let brightness: any BuiltInBrightnessControlling
     @ObservationIgnored private let externalDisplays: any ExternalDisplayControlling
     @ObservationIgnored private let externalBrightness: any ExternalBrightnessControlling
+    @ObservationIgnored private let gamma: any DisplayGammaControlling
     @ObservationIgnored private let displayChanges: any DisplayChangeMonitoring
     @ObservationIgnored private let snapshotStore: any StandbySnapshotStoring
     @ObservationIgnored private let exitShortcut: any StandbyExitShortcutMonitoring
     /// A display that just turned on needs a moment before it accepts brightness changes.
     @ObservationIgnored private let displayChangeSettleDelay: Duration
+    /// MonitorControl and macOS reset display colors on every reconfiguration, so dim-all standby checks often.
+    @ObservationIgnored private let colorDimmingCheckInterval: Duration
     @ObservationIgnored private var activeSnapshot: StandbySnapshot?
     @ObservationIgnored private var shortcutExitTask: Task<Void, Never>?
     @ObservationIgnored private var displayChangeTask: Task<Void, Never>?
+    @ObservationIgnored private var colorDimmingTask: Task<Void, Never>?
+    /// Displays whose colors are dimmed. Not saved: macOS restores the colors if Shimu crashes.
+    @ObservationIgnored private var colorDimmedDisplayIDs: Set<CGDirectDisplayID> = []
 
     init(
         power: any SystemPowerControlling,
         brightness: any BuiltInBrightnessControlling,
         externalDisplays: any ExternalDisplayControlling,
         externalBrightness: any ExternalBrightnessControlling,
+        gamma: any DisplayGammaControlling,
         displayChanges: any DisplayChangeMonitoring,
         snapshotStore: any StandbySnapshotStoring,
         exitShortcut: any StandbyExitShortcutMonitoring,
-        displayChangeSettleDelay: Duration = .seconds(1)
+        displayChangeSettleDelay: Duration = .seconds(1),
+        colorDimmingCheckInterval: Duration = .seconds(2)
     ) {
         self.power = power
         self.brightness = brightness
         self.externalDisplays = externalDisplays
         self.externalBrightness = externalBrightness
+        self.gamma = gamma
         self.displayChanges = displayChanges
         self.snapshotStore = snapshotStore
         self.exitShortcut = exitShortcut
         self.displayChangeSettleDelay = displayChangeSettleDelay
+        self.colorDimmingCheckInterval = colorDimmingCheckInterval
     }
 
     /// Whether macOS allows the Esc shortcut; read it right before starting standby.
@@ -78,6 +91,7 @@ final class StandbyController {
             brightness: LiveBuiltInBrightnessController(),
             externalDisplays: LiveExternalDisplayController(),
             externalBrightness: LiveExternalBrightnessController(),
+            gamma: LiveDisplayGammaController(),
             displayChanges: LiveDisplayChangeMonitor(),
             snapshotStore: StandbySnapshotStore(),
             exitShortcut: LiveStandbyExitShortcutMonitor()
@@ -92,6 +106,7 @@ final class StandbyController {
             brightness: BuiltInBrightnessControllingSpyingStub(),
             externalDisplays: ExternalDisplayControllingSpyingStub(),
             externalBrightness: ExternalBrightnessControllingSpyingStub(),
+            gamma: DisplayGammaControllingSpyingStub(),
             displayChanges: DisplayChangeMonitoringSpyingStub(),
             snapshotStore: StandbySnapshotStoringSpyingStub(),
             exitShortcut: StandbyExitShortcutMonitoringSpyingStub()
@@ -142,6 +157,8 @@ final class StandbyController {
         state = .exiting
         exitShortcut.stop()
         isExitShortcutEnabled = false
+        colorDimmingTask?.cancel()
+        colorDimmingTask = nil
         // A dimming pass already talking to a monitor must finish before its brightness is restored.
         displayChangeTask?.cancel()
         await displayChangeTask?.value
@@ -161,6 +178,15 @@ final class StandbyController {
         await displayChangeTask?.value
     }
     #endif
+
+    /// Dims the colors again on every external display whose colors something else reset.
+    func reapplyColorDimming() {
+        guard state == .active, mode == .dimAll else { return }
+        let activeIDs = Set(displayChanges.activeDisplayIDs())
+        for displayID in colorDimmedDisplayIDs where activeIDs.contains(displayID) {
+            _ = gamma.dim(displayID, by: Self.externalColorDimming)
+        }
+    }
 
     /// Undoes a standby session that ended without `exit()`, such as a crash or a forced quit.
     /// Settings of displays that are off stay pending until they turn on; anything else that fails
@@ -254,6 +280,7 @@ final class StandbyController {
             return
         }
         becomeActive(.dimAll)
+        startColorDimmingChecks()
         if !result.undimmedExternalIDs.isEmpty {
             presentedIssue = .externalBrightnessUnchanged
         } else if !isExitShortcutEnabled {
@@ -283,8 +310,8 @@ final class StandbyController {
             guard !snapshot.dimmedExternalDisplays.contains(where: { $0.displayID == displayID }) else {
                 continue
             }
+            // A monitor without DDC is still dimmed through its colors below.
             guard let currentBrightness = await externalBrightness.brightness(of: displayID) else {
-                result.undimmedExternalIDs.append(displayID)
                 continue
             }
             snapshot.dimmedExternalDisplays.append(
@@ -306,12 +333,22 @@ final class StandbyController {
             }
             result.isBuiltInDimmed = brightness.setBrightness(Self.dimmedBrightness, of: builtIn.displayID)
         }
-        for external in snapshot.dimmedExternalDisplays where activeIDs.contains(external.displayID) {
+        for displayID in activeIDs where displayID != builtInID {
             guard isDimmingAllowed else { break }
-            if await externalBrightness.setBrightness(Self.dimmedExternalBrightness, of: external.displayID) {
+            var isDimmed = false
+            if snapshot.dimmedExternalDisplays.contains(where: { $0.displayID == displayID }) {
+                isDimmed = await externalBrightness.setBrightness(Self.dimmedExternalBrightness, of: displayID)
+                guard isDimmingAllowed else { break }
+            }
+            // The lowest backlight is still readable on most monitors; darken the colors as well.
+            if gamma.dim(displayID, by: Self.externalColorDimming) {
+                colorDimmedDisplayIDs.insert(displayID)
+                isDimmed = true
+            }
+            if isDimmed {
                 result.dimmedExternalCount += 1
             } else {
-                result.undimmedExternalIDs.append(external.displayID)
+                result.undimmedExternalIDs.append(displayID)
             }
         }
         return result
@@ -371,6 +408,20 @@ final class StandbyController {
 
     // MARK: - Shared
 
+    private func startColorDimmingChecks() {
+        colorDimmingTask?.cancel()
+        colorDimmingTask = Task { [weak self, colorDimmingCheckInterval] in
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(for: colorDimmingCheckInterval)
+                } catch {
+                    return
+                }
+                self?.reapplyColorDimming()
+            }
+        }
+    }
+
     private func becomeActive(_ mode: StandbyMode) {
         self.mode = mode
         state = .active
@@ -390,6 +441,12 @@ final class StandbyController {
     /// restored stays in the store: for a display that is off, until it turns on; otherwise for
     /// `recoverIfNeeded()` on the next launch.
     private func finishRestoring(_ snapshot: StandbySnapshot?) async {
+        colorDimmingTask?.cancel()
+        colorDimmingTask = nil
+        for displayID in colorDimmedDisplayIDs {
+            gamma.restore(displayID)
+        }
+        colorDimmedDisplayIDs = []
         let remaining = await restore(snapshot)
         power.releaseAwake()
         activeSnapshot = nil

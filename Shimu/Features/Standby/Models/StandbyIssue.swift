@@ -28,7 +28,7 @@ nonisolated enum StandbyIssue: Equatable, Sendable {
         case .externalDisplaysStillOn:
             "内建屏幕已调到最暗。请手动关闭仍亮着的外接显示器。"
         case .externalBrightnessUnchanged:
-            "值守已经开始，但这台显示器不接受时幕调节亮度。可以用显示器上的按键调暗。两台同型号的显示器也无法分别调节。"
+            "值守已经开始，但时幕没能调暗这台显示器。可以用显示器上的按键调暗。"
         case .exitShortcutUnavailable:
             "时幕还没有「输入监控」权限。请在「系统设置 → 隐私与安全性 → 输入监控」中允许时幕。现在可以先按键盘上的亮度键调亮屏幕，再点「结束值守」。"
         case .restoreIncomplete:

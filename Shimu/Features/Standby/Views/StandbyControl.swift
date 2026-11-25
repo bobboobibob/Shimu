@@ -142,7 +142,7 @@ struct StandbyControl: View {
 
     private func start() {
         Task {
-            await standby.enter()
+            await standby.enter(.disconnectExternal)
         }
     }
 

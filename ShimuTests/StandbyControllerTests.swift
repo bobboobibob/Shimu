@@ -11,6 +11,8 @@ struct StandbyControllerTests {
         let power: SystemPowerControllingSpyingStub
         let brightness: BuiltInBrightnessControllingSpyingStub
         let externalDisplays: ExternalDisplayControllingSpyingStub
+        let externalBrightness: ExternalBrightnessControllingSpyingStub
+        let displayChanges: DisplayChangeMonitoringSpyingStub
         let snapshotStore: StandbySnapshotStoringSpyingStub
         let exitShortcut: StandbyExitShortcutMonitoringSpyingStub
         let eventLog: StandbyEventLog
@@ -34,6 +36,9 @@ struct StandbyControllerTests {
         brightness.eventLog = eventLog
         let externalDisplays = ExternalDisplayControllingSpyingStub()
         externalDisplays.eventLog = eventLog
+        let externalBrightness = ExternalBrightnessControllingSpyingStub()
+        externalBrightness.eventLog = eventLog
+        let displayChanges = DisplayChangeMonitoringSpyingStub()
         let snapshotStore = StandbySnapshotStoringSpyingStub()
         snapshotStore.eventLog = eventLog
         let exitShortcut = StandbyExitShortcutMonitoringSpyingStub()
@@ -42,14 +47,20 @@ struct StandbyControllerTests {
             power: power,
             brightness: brightness,
             externalDisplays: externalDisplays,
+            externalBrightness: externalBrightness,
+            displayChanges: displayChanges,
             snapshotStore: snapshotStore,
-            exitShortcut: exitShortcut
+            exitShortcut: exitShortcut,
+            displayChangeSettleDelay: .zero
         )
+        controller.startMonitoringDisplays()
         return Context(
             controller: controller,
             power: power,
             brightness: brightness,
             externalDisplays: externalDisplays,
+            externalBrightness: externalBrightness,
+            displayChanges: displayChanges,
             snapshotStore: snapshotStore,
             exitShortcut: exitShortcut,
             eventLog: eventLog
@@ -62,7 +73,7 @@ struct StandbyControllerTests {
         let context = makeContext()
 
         // When
-        await context.controller.enter()
+        await context.controller.enter(.disconnectExternal)
 
         // Then
         #expect(context.eventLog.events == [
@@ -83,7 +94,7 @@ struct StandbyControllerTests {
     func exitRestoresDisplaysBeforeBrightness() async {
         // Given
         let context = makeContext()
-        await context.controller.enter()
+        await context.controller.enter(.disconnectExternal)
         let eventCountBeforeExit = context.eventLog.events.count
 
         // When
@@ -110,7 +121,7 @@ struct StandbyControllerTests {
         context.brightness.isAutoBrightnessEnabledToReturn = false
 
         // When
-        await context.controller.enter()
+        await context.controller.enter(.disconnectExternal)
         await context.controller.exit()
 
         // Then
@@ -125,7 +136,7 @@ struct StandbyControllerTests {
         context.brightness.builtInDisplayIDToReturn = nil
 
         // When
-        await context.controller.enter()
+        await context.controller.enter(.disconnectExternal)
 
         // Then
         #expect(context.externalDisplays.disableCalls.isEmpty)
@@ -142,7 +153,7 @@ struct StandbyControllerTests {
         context.externalDisplays.disabledIDsToReturn = []
 
         // When
-        await context.controller.enter()
+        await context.controller.enter(.disconnectExternal)
 
         // Then
         #expect(context.controller.state == .active)
@@ -158,7 +169,7 @@ struct StandbyControllerTests {
         context.brightness.setBrightnessResultToReturn = false
 
         // When
-        await context.controller.enter()
+        await context.controller.enter(.disconnectExternal)
 
         // Then
         #expect(context.controller.state == .active)
@@ -171,7 +182,7 @@ struct StandbyControllerTests {
     func keepsUnrestoredPartsAfterIncompleteExit() async {
         // Given
         let context = makeContext()
-        await context.controller.enter()
+        await context.controller.enter(.disconnectExternal)
         context.externalDisplays.stillDisabledIDsToReturn = [3]
 
         // When
@@ -243,12 +254,12 @@ struct StandbyControllerTests {
             return displayIDs
         }
         let entering = Task {
-            await context.controller.enter()
+            await context.controller.enter(.disconnectExternal)
         }
         await gate.waitUntilOccupied()
 
         // When
-        await context.controller.enter()
+        await context.controller.enter(.disconnectExternal)
 
         // Then
         #expect(context.controller.state == .entering)
@@ -271,14 +282,16 @@ struct StandbyControllerTests {
         #expect(context.eventLog.events.isEmpty)
     }
 
-    @Test("上次恢复未完成时保留原快照")
+    @Test("上次恢复未完成且再次恢复失败时不开始值守")
     func preservesPendingRecoveryWhenStartingAgain() async {
         // Given
         let context = makeContext()
         context.snapshotStore.storedSnapshot = originalSnapshot
+        context.externalDisplays.stillDisabledIDsToReturn = [3]
+        context.brightness.setBrightnessResultToReturn = false
 
         // When
-        await context.controller.enter()
+        await context.controller.enter(.disconnectExternal)
 
         // Then
         #expect(context.snapshotStore.storedSnapshot == originalSnapshot)
@@ -293,7 +306,7 @@ struct StandbyControllerTests {
         let context = makeContext()
 
         // When
-        await context.controller.enter()
+        await context.controller.enter(.disconnectExternal)
 
         // Then
         #expect(context.exitShortcut.isListening)
@@ -304,7 +317,7 @@ struct StandbyControllerTests {
     func shortcutEndsStandby() async {
         // Given
         let context = makeContext()
-        await context.controller.enter()
+        await context.controller.enter(.disconnectExternal)
 
         // When
         context.exitShortcut.trigger()
@@ -326,7 +339,7 @@ struct StandbyControllerTests {
         context.exitShortcut.startResultToReturn = false
 
         // When
-        await context.controller.enter()
+        await context.controller.enter(.disconnectExternal)
 
         // Then
         #expect(context.controller.state == .active)
@@ -341,7 +354,7 @@ struct StandbyControllerTests {
         context.brightness.builtInDisplayIDToReturn = nil
 
         // When
-        await context.controller.enter()
+        await context.controller.enter(.disconnectExternal)
 
         // Then
         #expect(context.exitShortcut.startCallCount == 0)
@@ -358,5 +371,242 @@ struct StandbyControllerTests {
 
         // Then
         #expect(context.exitShortcut.requestAuthorizationCallCount == 1)
+    }
+
+    @Test("上次恢复未完成时先重试恢复，成功后照常开始")
+    func retriesLeftoverRestoreBeforeStarting() async {
+        // Given
+        let context = makeContext()
+        context.snapshotStore.storedSnapshot = originalSnapshot
+
+        // When
+        await context.controller.enter(.disconnectExternal)
+
+        // Then
+        #expect(context.externalDisplays.enableCalls == [[3]])
+        #expect(context.brightness.setBrightnessCalls == [0.5, 0])
+        #expect(context.controller.state == .active)
+        #expect(context.controller.presentedIssue == nil)
+    }
+
+    // MARK: - 全部调暗
+
+    /// Built-in display 1 at 0.5 with auto-brightness on, external display 3 at DDC brightness 60.
+    private let dimAllSnapshot = StandbySnapshot(
+        builtInDisplay: StandbySnapshot.BuiltInDisplayState(
+            displayID: 1,
+            brightness: 0.5,
+            isAutoBrightnessEnabled: true
+        ),
+        disabledDisplayIDs: [],
+        dimmedExternalDisplays: [StandbySnapshot.ExternalDisplayState(displayID: 3, brightness: 60)]
+    )
+
+    @Test("全部调暗时先记下亮度，再把两块屏都调到最暗")
+    func dimAllRecordsThenDimsEveryDisplay() async {
+        // Given
+        let context = makeContext()
+
+        // When
+        await context.controller.enter(.dimAll)
+
+        // Then
+        #expect(context.eventLog.events == [
+            "power.hold",
+            "snapshot.save",
+            "autoBrightness.set(false)",
+            "brightness.set(0.0)",
+            "ddc.set(3, 0)",
+            "shortcut.start"
+        ])
+        #expect(context.snapshotStore.storedSnapshot == dimAllSnapshot)
+        #expect(context.externalDisplays.disableCalls.isEmpty)
+        #expect(context.controller.state == .active)
+        #expect(context.controller.mode == .dimAll)
+        #expect(context.controller.presentedIssue == nil)
+    }
+
+    @Test("全部调暗结束后恢复两块屏的亮度")
+    func dimAllExitRestoresEveryDisplay() async {
+        // Given
+        let context = makeContext()
+        await context.controller.enter(.dimAll)
+        let eventCountBeforeExit = context.eventLog.events.count
+
+        // When
+        await context.controller.exit()
+
+        // Then
+        #expect(Array(context.eventLog.events.dropFirst(eventCountBeforeExit)) == [
+            "shortcut.stop",
+            "ddc.set(3, 60)",
+            "brightness.set(0.5)",
+            "autoBrightness.set(true)",
+            "power.release",
+            "snapshot.clear"
+        ])
+        #expect(context.controller.state == .inactive)
+        #expect(context.controller.mode == nil)
+    }
+
+    @Test("合盖时只调暗外接屏，开盖后内建屏也调到最暗并继续值守")
+    func dimAllDimsBuiltInDisplayWhenLidOpens() async {
+        // Given
+        let context = makeContext()
+        context.displayChanges.activeDisplayIDsToReturn = [3]
+        await context.controller.enter(.dimAll)
+        #expect(context.brightness.setBrightnessCalls.isEmpty)
+        #expect(context.snapshotStore.storedSnapshot?.builtInDisplay == nil)
+
+        // When
+        context.displayChanges.activeDisplayIDsToReturn = [1, 3]
+        context.displayChanges.trigger()
+        await context.controller.waitForPendingDisplayChange()
+
+        // Then
+        #expect(context.brightness.setBrightnessCalls == [0])
+        #expect(context.brightness.setAutoBrightnessCalls == [false])
+        #expect(context.snapshotStore.storedSnapshot == dimAllSnapshot)
+        #expect(context.controller.state == .active)
+    }
+
+    @Test("屏幕变化后重新压暗，但不覆盖记下的原亮度")
+    func dimAllRedimsWithoutRereadingOriginalBrightness() async {
+        // Given
+        let context = makeContext()
+        await context.controller.enter(.dimAll)
+        context.externalBrightness.brightnessByDisplayID = [3: 0]
+
+        // When
+        context.displayChanges.trigger()
+        await context.controller.waitForPendingDisplayChange()
+
+        // Then
+        #expect(context.externalBrightness.readDisplayIDs == [3])
+        #expect(context.eventLog.events.filter { $0 == "ddc.set(3, 0)" }.count == 2)
+        #expect(context.snapshotStore.storedSnapshot == dimAllSnapshot)
+    }
+
+    @Test("合盖时结束值守，内建屏的亮度等开盖后再恢复")
+    func dimAllDefersBuiltInRestoreUntilLidOpens() async {
+        // Given
+        let context = makeContext()
+        await context.controller.enter(.dimAll)
+        context.displayChanges.activeDisplayIDsToReturn = [3]
+        context.displayChanges.trigger()
+        await context.controller.waitForPendingDisplayChange()
+
+        // When
+        await context.controller.exit()
+
+        // Then
+        #expect(context.controller.state == .inactive)
+        #expect(context.controller.presentedIssue == nil)
+        #expect(context.snapshotStore.storedSnapshot == StandbySnapshot(
+            builtInDisplay: dimAllSnapshot.builtInDisplay,
+            disabledDisplayIDs: []
+        ))
+        #expect(!context.power.isHoldingAwake)
+
+        // When
+        context.displayChanges.activeDisplayIDsToReturn = [1, 3]
+        context.displayChanges.trigger()
+        await context.controller.waitForPendingDisplayChange()
+
+        // Then
+        #expect(context.brightness.setBrightnessCalls == [0, 0.5])
+        #expect(context.brightness.setAutoBrightnessCalls == [false, true])
+        #expect(context.snapshotStore.storedSnapshot == nil)
+        #expect(context.controller.state == .inactive)
+    }
+
+    @Test("合盖结束后再次开始，沿用内建屏最初的亮度")
+    func dimAllKeepsPendingOriginalBrightnessWhenStartingAgain() async {
+        // Given
+        let context = makeContext()
+        context.displayChanges.activeDisplayIDsToReturn = [3]
+        context.snapshotStore.storedSnapshot = StandbySnapshot(
+            builtInDisplay: dimAllSnapshot.builtInDisplay,
+            disabledDisplayIDs: []
+        )
+        context.brightness.brightnessToReturn = 0
+
+        // When
+        await context.controller.enter(.dimAll)
+        context.displayChanges.activeDisplayIDsToReturn = [1, 3]
+        context.displayChanges.trigger()
+        await context.controller.waitForPendingDisplayChange()
+
+        // Then
+        #expect(context.controller.state == .active)
+        #expect(context.controller.presentedIssue == nil)
+        #expect(context.snapshotStore.storedSnapshot == dimAllSnapshot)
+    }
+
+    @Test("外接屏不接受调节亮度时仍开始值守并提示")
+    func dimAllWarnsWhenExternalDisplayIgnoresDDC() async {
+        // Given
+        let context = makeContext()
+        context.externalBrightness.brightnessByDisplayID = [:]
+
+        // When
+        await context.controller.enter(.dimAll)
+
+        // Then
+        #expect(context.controller.state == .active)
+        #expect(context.controller.presentedIssue == .externalBrightnessUnchanged)
+        #expect(context.brightness.setBrightnessCalls == [0])
+        #expect(context.snapshotStore.storedSnapshot?.dimmedExternalDisplays == [])
+    }
+
+    @Test("一块屏都没调暗时不开始值守")
+    func dimAllGivesUpWhenNothingDims() async {
+        // Given
+        let context = makeContext()
+        context.displayChanges.activeDisplayIDsToReturn = [3]
+        context.externalBrightness.setBrightnessResultToReturn = false
+
+        // When
+        await context.controller.enter(.dimAll)
+
+        // Then
+        #expect(context.controller.state == .inactive)
+        #expect(context.controller.presentedIssue == .restoreIncomplete)
+        #expect(!context.power.isHoldingAwake)
+        #expect(!context.exitShortcut.isListening)
+    }
+
+    @Test("合盖时不能断开外接显示器")
+    func disconnectIsUnavailableWhileLidIsClosed() async {
+        // Given
+        let context = makeContext()
+        #expect(context.controller.isBuiltInDisplayActive)
+        context.displayChanges.activeDisplayIDsToReturn = [3]
+
+        // When
+        context.displayChanges.trigger()
+        await context.controller.enter(.disconnectExternal)
+
+        // Then
+        #expect(!context.controller.isBuiltInDisplayActive)
+        #expect(context.externalDisplays.disableCalls.isEmpty)
+        #expect(context.controller.state == .inactive)
+        #expect(context.controller.presentedIssue == .nothingToReduce)
+    }
+
+    @Test("断开外接屏的值守不响应屏幕变化")
+    func disconnectModeIgnoresDisplayChanges() async {
+        // Given
+        let context = makeContext()
+        await context.controller.enter(.disconnectExternal)
+        let eventCount = context.eventLog.events.count
+
+        // When
+        context.displayChanges.trigger()
+        await context.controller.waitForPendingDisplayChange()
+
+        // Then
+        #expect(context.eventLog.events.count == eventCount)
+        #expect(context.controller.state == .active)
     }
 }

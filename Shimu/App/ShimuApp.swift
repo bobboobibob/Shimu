@@ -17,6 +17,7 @@ struct ShimuApp: App {
         _appModel = State(initialValue: model)
         Task { @MainActor in
             if Self.isRealUserSession {
+                standby.startMonitoringDisplays()
                 await standby.recoverIfNeeded()
             }
             model.startAppearanceFollowing()

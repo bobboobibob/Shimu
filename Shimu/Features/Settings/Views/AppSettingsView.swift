@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct AppSettingsView: View {
+    @Environment(ShimuAppModel.self) private var appModel
+    @AppStorage(BeijingWallpaperSchedule.enabledKey) private var isScheduleEnabled = false
     @Environment(\.openURL) private var openURL
     @AppStorage(WallpaperAppearanceFollowPreference.key)
     private var isAppearanceFollowEnabled = WallpaperAppearanceFollowPreference.defaultValue
@@ -17,6 +19,19 @@ struct AppSettingsView: View {
     var body: some View {
         Form {
             LaunchAtLoginSettingsSection()
+
+            Section("定时切换") {
+                Toggle("按北京时间切换外观和壁纸", isOn: $isScheduleEnabled)
+                    .onChange(of: isScheduleEnabled) { appModel.syncWallpaperSchedule() }
+                Text("08:00 切为浅色，21:30 切为深色。壁纸按对应分组的图库顺序轮换。睡眠期间错过的切换会在唤醒后按当前时段补上。")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if isScheduleEnabled, let message = appModel.scheduledFailureMessage {
+                    Text(message)
+                        .font(.callout)
+                }
+            }
 
             Section("外观跟随") {
                 Toggle(

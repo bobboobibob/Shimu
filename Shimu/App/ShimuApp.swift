@@ -13,15 +13,23 @@ struct ShimuApp: App {
         _standby = State(initialValue: standby)
         // Restarting WallpaperAgent while displays are being disabled or restored is an untested
         // combination, so the all-Spaces fan-out waits until standby is fully over.
-        let model = ShimuAppModel.live(isAllSpacesSuspended: { standby.state != .inactive })
+        let model = ShimuAppModel.live(
+            isAllSpacesSuspended: { standby.state != .inactive },
+            isScheduleSuspended: { standby.state != .inactive }
+        )
+        if Self.isRealUserSession {
+            standby.onDidExit = { [weak model] in model?.checkWallpaperScheduleIfNeeded() }
+        }
         _appModel = State(initialValue: model)
         Task { @MainActor in
             if Self.isRealUserSession {
                 standby.startMonitoringDisplays()
                 await standby.recoverIfNeeded()
             }
+            guard !ShimuRuntimeEnvironment.isHostingUnitTests else { return }
             model.startAppearanceFollowing()
             await model.restoreWallpaperLibraryIfNeeded()
+            if Self.isRealUserSession { model.syncWallpaperSchedule() }
         }
 
         #if DEBUG
@@ -60,6 +68,7 @@ struct ShimuApp: App {
 
         Settings {
             AppSettingsView()
+                .environment(appModel)
         }
     }
 }

@@ -14,6 +14,8 @@ final class StandbyController {
     /// darkest combined brightness, which scales the colors to 15%.
     static let externalColorDimming: Float = 0.15
 
+    /// 显示器恢复流程结束后，通知等待退出值守的定时任务。
+    @ObservationIgnored var onDidExit: (@MainActor () -> Void)?
     private(set) var state: StandbyState = .inactive
     /// The mode of the running session; nil while inactive.
     private(set) var mode: StandbyMode?
@@ -542,6 +544,7 @@ final class StandbyController {
         } else {
             snapshotStore.clear()
         }
+        onDidExit?()
     }
 
     /// Displays come back first so windows return before brightness changes. Settings of displays that

@@ -9,6 +9,7 @@ final class ShimuAppModel {
     private(set) var isApplyingWallpaper = false
     private(set) var wallpaperLibraryState: WallpaperLibraryState = .noFolder
     private(set) var appearanceBindings: WallpaperAppearanceBinding = .empty
+    private(set) var scheduledFailureMessage: String?
     private(set) var automaticFollowFailure: WallpaperPresentationError?
     private(set) var systemAppearanceMode: SystemAppearanceMode?
     private(set) var appearanceError: SystemAppearanceError?
@@ -44,6 +45,9 @@ final class ShimuAppModel {
     }
 
     @ObservationIgnored private let wallpaperApplier: any DesktopWallpaperApplying
+    @ObservationIgnored private let isScheduleSuspended: @MainActor () -> Bool
+    @ObservationIgnored private let screensMatchWallpaper: @MainActor (URL) -> Bool
+    @ObservationIgnored private let wallpaperSchedule: BeijingWallpaperSchedule?
     @ObservationIgnored private let resourceAccess: any SecurityScopedResourceAccessing
     @ObservationIgnored private let wallpaperLibrary: (any WallpaperLibraryLoading)?
     @ObservationIgnored let thumbnailService: WallpaperThumbnailService
@@ -75,8 +79,14 @@ final class ShimuAppModel {
         isAppearanceFollowEnabled: @escaping @MainActor () -> Bool = {
             WallpaperAppearanceFollowPreference.isEnabled()
         },
+        wallpaperSchedule: BeijingWallpaperSchedule? = nil,
+        isScheduleSuspended: @escaping @MainActor () -> Bool = { false },
+        screensMatchWallpaper: @escaping @MainActor (URL) -> Bool = { _ in true },
         selectedWallpaperURL: URL? = nil
     ) {
+        self.isScheduleSuspended = isScheduleSuspended
+        self.screensMatchWallpaper = screensMatchWallpaper
+        self.wallpaperSchedule = wallpaperSchedule
         self.wallpaperApplier = wallpaperApplier
         self.resourceAccess = resourceAccess
         self.wallpaperLibrary = wallpaperLibrary
@@ -92,7 +102,8 @@ final class ShimuAppModel {
     /// - Parameter isAllSpacesSuspended: True while something else is reconfiguring the displays; the
     ///   all-Spaces fan-out restarts WallpaperAgent and must wait until that is over.
     static func live(
-        isAllSpacesSuspended: @escaping @MainActor () -> Bool = { false }
+        isAllSpacesSuspended: @escaping @MainActor () -> Bool = { false },
+        isScheduleSuspended: @escaping @MainActor () -> Bool = { false }
     ) -> ShimuAppModel {
         #if DEBUG
         if let scenario = ShimuUITestConfiguration.scenario {
@@ -134,6 +145,11 @@ final class ShimuAppModel {
         )
         let systemAppearance = SystemAppearanceService(runner: LiveAppleScriptRunner())
         let thumbnailService = WallpaperThumbnailService()
+        let schedule = ShimuRuntimeEnvironment.isHostingUnitTests ? nil : BeijingWallpaperSchedule()
+        // A completed period is not replayed at startup. Restore the card selection from the desktop.
+        let currentWallpaper = schedule?.isEnabled == true
+            ? currentDesktopWallpaperURL()
+            : nil
         return ShimuAppModel(
             wallpaperApplier: wallpaperApplier,
             resourceAccess: resourceAccess,
@@ -142,12 +158,63 @@ final class ShimuAppModel {
             systemAppearance: systemAppearance,
             appearanceExplanationStore: AppearanceAutomationExplanationStore(),
             appearanceAnnouncer: LiveAppearanceChangeAnnouncer(),
-            appearanceObserver: LiveSystemAppearanceObserver()
+            appearanceObserver: LiveSystemAppearanceObserver(),
+            wallpaperSchedule: schedule,
+            isScheduleSuspended: isScheduleSuspended,
+            screensMatchWallpaper: { url in
+                let screens = NSScreen.screens
+                return !screens.isEmpty && screens.allSatisfy {
+                    NSWorkspace.shared.desktopImageURL(for: $0)?.standardizedFileURL == url
+                }
+            },
+            selectedWallpaperURL: currentWallpaper
         )
     }
 
     func applyWallpaper(at url: URL) async {
         await applyWallpaper(.manual(url))
+    }
+
+    private static func currentDesktopWallpaperURL() -> URL? {
+        if let screen = NSScreen.main, let url = NSWorkspace.shared.desktopImageURL(for: screen) {
+            return url.standardizedFileURL
+        }
+        return NSScreen.screens.lazy.compactMap {
+            NSWorkspace.shared.desktopImageURL(for: $0)?.standardizedFileURL
+        }.first
+    }
+
+    /// 同步定时开关；关闭时释放监听并清除提示。
+    func syncWallpaperSchedule() {
+        guard let wallpaperSchedule else { return }
+        if !wallpaperSchedule.isEnabled { scheduledFailureMessage = nil }
+        wallpaperSchedule.syncEnabledState { [weak self] period in
+            await self?.applyScheduledWallpaper(for: period) ?? .completed
+        }
+    }
+
+    /// 图库、外观权限或值守状态变化后重新判断当前时段。
+    func checkWallpaperScheduleIfNeeded() {
+        wallpaperSchedule?.requestCheck()
+    }
+
+    /// 定时写入与手动写入互斥；忙时保留排队的手动选择。
+    func applyScheduledWallpaper(for period: BeijingWallpaperSchedule.Period) async -> BeijingWallpaperScheduleOutcome {
+        guard let wallpaperSchedule, wallpaperSchedule.isEnabled else {
+            scheduledFailureMessage = nil
+            return .completed
+        }
+        guard wallpaperSchedule.isDue(period), !Task.isCancelled else { return .completed }
+        guard !isScheduleSuspended() else { return .suspended }
+        guard !isGlobalSystemWriteInProgress else { return .busy }
+        isApplyingWallpaper = true
+        let outcome = await applyScheduledPeriod(period, schedule: wallpaperSchedule)
+        isApplyingWallpaper = false
+        if let pending = pendingWallpaperRequest {
+            pendingWallpaperRequest = nil
+            await applyWallpaper(pending)
+        }
+        return outcome
     }
 
     private func applyWallpaper(_ request: WallpaperRequest) async {
@@ -194,6 +261,7 @@ final class ShimuAppModel {
         }
 
         if !isAutomatic { presentedError = nil }
+        await Task.yield()
         let failure = await applySingleWallpaper(at: url)
         if failure == nil {
             recordAppearanceUsage(of: url)
@@ -206,8 +274,63 @@ final class ShimuAppModel {
         return failure == nil ? url : nil
     }
 
+    private func applyScheduledPeriod(
+        _ period: BeijingWallpaperSchedule.Period,
+        schedule: BeijingWallpaperSchedule
+    ) async -> BeijingWallpaperScheduleOutcome {
+        let items: [WallpaperItem]
+        switch wallpaperLibraryState {
+        case .loading: return .busy
+        case .loaded(_, let loadedItems): items = loadedItems
+        case .empty: items = []
+        case .noFolder:
+            scheduledFailureMessage = "请先在时幕菜单中选择壁纸文件夹。"
+            return .blocked
+        case .permissionLost:
+            scheduledFailureMessage = "请在时幕菜单中重新选择壁纸文件夹，恢复访问权限。"
+            return .blocked
+        case .failed(let error):
+            scheduledFailureMessage = error.message
+            return .blocked
+        }
+        guard let item = schedule.nextItem(in: items, binding: appearanceBindings, mode: period.mode) else {
+            let group = period.mode == .light ? "用于浅色外观" : "用于深色外观"
+            scheduledFailureMessage = "当前分组没有可用壁纸。请在壁纸库中右键一张图片，勾选「\(group)」。"
+            return .blocked
+        }
+        guard let systemAppearance else {
+            scheduledFailureMessage = SystemAppearanceError.executionFailed.message
+            return .blocked
+        }
+        do {
+            systemAppearanceMode = try systemAppearance.currentMode()
+            if systemAppearanceMode != period.mode {
+                guard appearanceExplanationStore?.hasExplained == true else {
+                    scheduledFailureMessage = "首次切换系统外观需要授权，请先在时幕菜单中手动切换一次外观。"
+                    return .blocked
+                }
+                try setSystemAppearance(period.mode, using: systemAppearance)
+            }
+        } catch {
+            let failure = mappedAppearanceError(error)
+            scheduledFailureMessage = failure.message
+            return failure == .permissionDenied ? .blocked : .transientFailure
+        }
+
+        let alreadyApplied = selectedWallpaperURL?.standardizedFileURL == item.url && screensMatchWallpaper(item.url)
+        let failure = alreadyApplied ? nil : await applySingleWallpaper(at: item.url)
+        guard !Task.isCancelled, schedule.isDue(period) else {
+            if !schedule.isEnabled { scheduledFailureMessage = nil }
+            return .completed
+        }
+        guard !isScheduleSuspended() else { return .suspended }
+        scheduledFailureMessage = failure?.message
+        if failure != nil { return .transientFailure }
+        schedule.record(item.url, for: period)
+        return .completed
+    }
+
     private func applySingleWallpaper(at url: URL) async -> WallpaperPresentationError? {
-        await Task.yield()
         let startedAccess = resourceAccess.startAccessing(url)
         guard startedAccess || FileManager.default.isReadableFile(atPath: url.path) else {
             return .fileAccessDenied
@@ -248,7 +371,27 @@ final class ShimuAppModel {
         finishWallpaperLibraryRequest(state, requestID: requestID)
         guard requestID == wallpaperLibraryRequestID, case .loaded = state else { return }
         await refreshSystemAppearance()
-        if requestID == wallpaperLibraryRequestID, appearanceError == nil, let mode = systemAppearanceMode {
+        guard requestID == wallpaperLibraryRequestID, appearanceError == nil else { return }
+        if let wallpaperSchedule, wallpaperSchedule.isEnabled {
+            let period = wallpaperSchedule.currentPeriod
+            if wallpaperSchedule.isDue(period) {
+                // Start through the scheduler so a failed startup attempt also observes its retry budget.
+                syncWallpaperSchedule()
+                await wallpaperSchedule.checkTask?.value
+                guard wallpaperSchedule.isDue(period), !isScheduleSuspended(),
+                      !isGlobalSystemWriteInProgress else { return }
+            } else if wallpaperSchedule.hasCompleted(period), systemAppearanceMode == period.mode {
+                if selectedWallpaperURL == nil,
+                   let lastURL = wallpaperSchedule.lastAppliedURL(for: period.mode),
+                   case .loaded(_, let items) = wallpaperLibraryState,
+                   items.contains(where: { $0.url == lastURL }) {
+                    selectedWallpaperURL = lastURL
+                }
+                // Preserve an actual manual choice, including a wallpaper outside the bound group.
+                if selectedWallpaperURL != nil { return }
+            }
+        }
+        if requestID == wallpaperLibraryRequestID, let mode = systemAppearanceMode {
             await applyBoundWallpaper(for: mode, isUserInitiated: false)
         }
     }
@@ -262,6 +405,7 @@ final class ShimuAppModel {
         let requestID = beginWallpaperLibraryRequest()
         let state = await wallpaperLibrary.selectFolder(at: url)
         finishWallpaperLibraryRequest(state, requestID: requestID)
+        if requestID == wallpaperLibraryRequestID { checkWallpaperScheduleIfNeeded() }
     }
 
     func refreshWallpaperLibrary() async {
@@ -269,6 +413,7 @@ final class ShimuAppModel {
         let requestID = beginWallpaperLibraryRequest()
         let state = await wallpaperLibrary.restoreFolder()
         finishWallpaperLibraryRequest(state, requestID: requestID)
+        if requestID == wallpaperLibraryRequestID { checkWallpaperScheduleIfNeeded() }
     }
 
     func moveWallpaper(
@@ -321,6 +466,7 @@ final class ShimuAppModel {
             updatedBindings.recordUsage(of: item.displayName)
         }
         commitAppearanceBindings(updatedBindings)
+        if isAssigned { checkWallpaperScheduleIfNeeded() }
     }
 
     func boundModes(for item: WallpaperItem) -> Set<SystemAppearanceMode> {
@@ -485,17 +631,22 @@ final class ShimuAppModel {
 
         await Task.yield()
         do {
-            try systemAppearance.setMode(mode)
-            // The menu action owns this wallpaper write, including any failure it presents.
-            lastHandledAppearanceMode = mode
-            systemAppearanceMode = mode
+            try setSystemAppearance(mode, using: systemAppearance)
             failedAppearanceMode = nil
-            appearanceAnnouncer?.announce(mode)
             await applyBoundWallpaper(for: mode, isUserInitiated: true)
+            checkWallpaperScheduleIfNeeded()
         } catch {
             appearanceError = mappedAppearanceError(error)
             failedAppearanceMode = mode
         }
+    }
+
+    private func setSystemAppearance(_ mode: SystemAppearanceMode, using service: any SystemAppearanceServicing) throws {
+        try service.setMode(mode)
+        // The caller owns the wallpaper write for this change. Ignore the matching system notification.
+        lastHandledAppearanceMode = mode
+        systemAppearanceMode = mode
+        appearanceAnnouncer?.announce(mode)
     }
 
     private func mappedAppearanceError(_ error: any Error) -> SystemAppearanceError {

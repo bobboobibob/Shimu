@@ -124,29 +124,20 @@ final class BeijingWallpaperSchedule {
         return URL(fileURLWithPath: path).standardizedFileURL
     }
 
-    /// 兼容原调用方，待 AppModel 接入分类结果后移除。
-    func start(apply: @escaping (Period) async -> Void) {
-        syncEnabledState { [weak self] period in
-            await apply(period)
-            return self?.hasCompleted(period) == true ? .completed : .transientFailure
-        }
-    }
-
     /// 按偏好启停监听，启用时立即核对当前时段。
     func syncEnabledState(apply: @escaping (Period) async -> BeijingWallpaperScheduleOutcome) {
         guard isEnabled else { stop(); return }
         self.apply = apply
-        if wakeObserver == nil {
-            let refresh: @Sendable (Notification) -> Void = { [weak self] _ in
-                MainActor.assumeIsolated { self?.requestCheck() }
-            }
-            wakeObserver = workspaceNotificationCenter.addObserver(
-                forName: NSWorkspace.didWakeNotification, object: nil, queue: .main, using: refresh
-            )
-            clockObserver = systemNotificationCenter.addObserver(
-                forName: .NSSystemClockDidChange, object: nil, queue: .main, using: refresh
-            )
+        guard wakeObserver == nil else { return }
+        let refresh: @Sendable (Notification) -> Void = { [weak self] _ in
+            MainActor.assumeIsolated { self?.requestCheck() }
         }
+        wakeObserver = workspaceNotificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main, using: refresh
+        )
+        clockObserver = systemNotificationCenter.addObserver(
+            forName: .NSSystemClockDidChange, object: nil, queue: .main, using: refresh
+        )
         requestCheck()
     }
 

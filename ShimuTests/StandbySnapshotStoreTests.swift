@@ -29,10 +29,12 @@ struct StandbySnapshotStoreTests {
         let store = StandbySnapshotStore(defaults: context.defaults)
 
         // When
-        store.save(snapshot)
+        var recorded = snapshot
+        recorded.disabledDisplayIdentities = [.init(displayID: 3, vendorNumber: 1, modelNumber: 2, serialNumber: 4)]
+        store.save(recorded)
 
         // Then
-        #expect(store.load() == snapshot)
+        #expect(store.load() == recorded)
     }
 
     @Test("没有保存过时读到空")
@@ -127,5 +129,6 @@ struct StandbySnapshotStoreTests {
 
         // Then
         #expect(loaded == snapshot)
+        #expect(loaded?.disabledDisplayIdentities == [])
     }
 }

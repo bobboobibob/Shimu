@@ -9,13 +9,34 @@ struct LiveExternalDisplayController: ExternalDisplayControlling {
         await DisplayConfigurationWorker.setEnabled(false, for: displayIDs)
     }
 
-    func enableDisplays(_ displayIDs: [CGDirectDisplayID]) async -> [CGDirectDisplayID] {
+    func displayIdentities(for displayIDs: [CGDirectDisplayID]) -> [ExternalDisplayIdentity] {
+        displayIDs.map { id in
+            ExternalDisplayIdentity(displayID: id, vendorNumber: CGDisplayVendorNumber(id),
+                                    modelNumber: CGDisplayModelNumber(id), serialNumber: CGDisplaySerialNumber(id))
+        }
+    }
+
+    func enableDisplays(_ displayIDs: [CGDirectDisplayID], matching identities: [ExternalDisplayIdentity]) async -> [CGDirectDisplayID] {
         // Re-enabling an already active display can fail even though it is usable.
         let activeIDs = Set(DisplayList.active())
         let disabledIDs = displayIDs.filter { !activeIDs.contains($0) }
         guard !disabledIDs.isEmpty else { return [] }
         let enabledIDs = await DisplayConfigurationWorker.setEnabled(true, for: disabledIDs)
-        return disabledIDs.filter { !enabledIDs.contains($0) }
+        let active = Set(DisplayList.active())
+        let remaining = disabledIDs.filter { !active.contains($0) && !enabledIDs.contains($0) }
+        guard !remaining.isEmpty else { return [] }
+
+        let online = DisplayList.online().filter { !active.contains($0) && CGDisplayIsBuiltin($0) == 0 }
+        let replacements = ExternalDisplayIdentityMatcher.fallbackDisplayIDs(
+            forUnrestoredIDs: remaining, recordedIdentities: identities,
+            inactiveOnlineExternals: displayIdentities(for: online)
+        )
+        guard !replacements.isEmpty else { return remaining }
+        let changed = await DisplayConfigurationWorker.setEnabled(true, for: Array(replacements.values))
+        let restored = Set(changed).union(DisplayList.active())
+        return remaining.filter { original in
+            !restored.contains(original) && !(replacements[original].map(restored.contains) ?? false)
+        }
     }
 }
 

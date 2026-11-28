@@ -9,6 +9,9 @@ final class ExternalDisplayControllingSpyingStub: ExternalDisplayControlling {
     /// Displays that stay disabled after `enableDisplays`.
     var stillDisabledIDsToReturn: [CGDirectDisplayID] = []
     var disableHandler: (@MainActor ([CGDirectDisplayID]) async -> [CGDirectDisplayID])?
+    var identitiesByDisplayID: [CGDirectDisplayID: ExternalDisplayIdentity] = [:]
+    var enableHandler: (@MainActor ([CGDirectDisplayID], [ExternalDisplayIdentity]) async -> [CGDirectDisplayID])?
+    private(set) var enableIdentityCalls: [[ExternalDisplayIdentity]] = []
     var eventLog: StandbyEventLog?
     private(set) var disableCalls: [[CGDirectDisplayID]] = []
     private(set) var enableCalls: [[CGDirectDisplayID]] = []
@@ -26,9 +29,19 @@ final class ExternalDisplayControllingSpyingStub: ExternalDisplayControlling {
         return disabledIDsToReturn ?? displayIDs
     }
 
-    func enableDisplays(_ displayIDs: [CGDirectDisplayID]) async -> [CGDirectDisplayID] {
+    func displayIdentities(for displayIDs: [CGDirectDisplayID]) -> [ExternalDisplayIdentity] {
+        displayIDs.map { id in
+            identitiesByDisplayID[id] ?? ExternalDisplayIdentity(
+                displayID: id, vendorNumber: 0x10AC, modelNumber: 0x2701, serialNumber: id
+            )
+        }
+    }
+
+    func enableDisplays(_ displayIDs: [CGDirectDisplayID], matching identities: [ExternalDisplayIdentity]) async -> [CGDirectDisplayID] {
+        enableIdentityCalls.append(identities)
         enableCalls.append(displayIDs)
         eventLog?.record("displays.enable(\(displayIDs))")
+        if let enableHandler { return await enableHandler(displayIDs, identities) }
         return stillDisabledIDsToReturn
     }
 }

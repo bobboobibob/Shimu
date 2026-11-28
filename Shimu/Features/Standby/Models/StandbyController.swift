@@ -41,6 +41,15 @@ final class StandbyController {
     @ObservationIgnored private let displayChanges: any DisplayChangeMonitoring
     @ObservationIgnored private let snapshotStore: any StandbySnapshotStoring
     @ObservationIgnored private let exitShortcut: any StandbyExitShortcutMonitoring
+    @ObservationIgnored private let sessionMonitor: any StandbySessionMonitoring
+    @ObservationIgnored private let wakeRestoreRetryDelays: [Duration]
+    @ObservationIgnored private var autoExitTask: Task<Void, Never>?
+    @ObservationIgnored private var pendingRestoreTask: Task<Void, Never>?
+    @ObservationIgnored private var enteringDisconnect = false
+    @ObservationIgnored private var entryInterrupted = false
+    /// A wake can arrive while a sleep-triggered display transaction is still in flight.
+    @ObservationIgnored private var retryAfterExit = false
+
     /// A display that just turned on needs a moment before it accepts brightness changes.
     @ObservationIgnored private let displayChangeSettleDelay: Duration
     /// MonitorControl and macOS reset display colors on every reconfiguration, so dim-all standby checks often.
@@ -66,10 +75,14 @@ final class StandbyController {
         displayChanges: any DisplayChangeMonitoring,
         snapshotStore: any StandbySnapshotStoring,
         exitShortcut: any StandbyExitShortcutMonitoring,
+        sessionMonitor: any StandbySessionMonitoring = LiveStandbySessionMonitor(),
+        wakeRestoreRetryDelays: [Duration] = [.seconds(1), .seconds(2), .seconds(4)],
         displayChangeSettleDelay: Duration = .seconds(1),
         colorDimmingCheckInterval: Duration = .seconds(2),
         displayChangeBurstDuration: Duration = .seconds(3)
     ) {
+        self.sessionMonitor = sessionMonitor
+        self.wakeRestoreRetryDelays = wakeRestoreRetryDelays.isEmpty ? [.zero] : wakeRestoreRetryDelays
         self.power = power
         self.brightness = brightness
         self.externalDisplays = externalDisplays
@@ -103,7 +116,8 @@ final class StandbyController {
             gamma: LiveDisplayGammaController(),
             displayChanges: LiveDisplayChangeMonitor(),
             snapshotStore: StandbySnapshotStore(),
-            exitShortcut: LiveStandbyExitShortcutMonitor()
+            exitShortcut: LiveStandbyExitShortcutMonitor(),
+            sessionMonitor: LiveStandbySessionMonitor()
         )
     }
 
@@ -118,23 +132,50 @@ final class StandbyController {
             gamma: DisplayGammaControllingSpyingStub(),
             displayChanges: DisplayChangeMonitoringSpyingStub(),
             snapshotStore: StandbySnapshotStoringSpyingStub(),
-            exitShortcut: StandbyExitShortcutMonitoringSpyingStub()
+            exitShortcut: StandbyExitShortcutMonitoringSpyingStub(),
+            sessionMonitor: StandbySessionMonitoringSpyingStub()
         )
     }
     #endif
 
+    isolated deinit {
+        displayChanges.stop()
+        sessionMonitor.stop()
+        exitShortcut.stop()
+        pendingRestoreTask?.cancel()
+        autoExitTask?.cancel()
+        shortcutExitTask?.cancel()
+        displayChangeTask?.cancel()
+        displayChangeBurstTask?.cancel()
+        colorDimmingTask?.cancel()
+    }
+
     /// Follows the lid and display connections for the life of the app.
     func startMonitoringDisplays() {
         refreshDisplayAvailability()
+        sessionMonitor.start { [weak self] event in self?.handleSessionEvent(event) }
         displayChanges.start { [weak self] in
             self?.displaysDidChange()
         }
     }
 
     func enter(_ mode: StandbyMode) async {
+        if state == .inactive, let autoExitTask { await autoExitTask.value }
+        // An in-flight restore must persist its result before a new session takes its snapshot.
+        if let pendingRestoreTask {
+            pendingRestoreTask.cancel()
+            await pendingRestoreTask.value
+        }
         guard state == .inactive else { return }
         presentedIssue = nil
         state = .entering
+        enteringDisconnect = mode == .disconnectExternal
+        entryInterrupted = false
+        retryAfterExit = false
+        defer {
+            enteringDisconnect = false
+            entryInterrupted = false
+        }
 
         var base = StandbySnapshot(builtInDisplay: nil, disabledDisplayIDs: [])
         if let leftover = snapshotStore.load() {
@@ -162,6 +203,10 @@ final class StandbyController {
     }
 
     func exit() async {
+        await performExit(suppressRestoreIssue: false)
+    }
+
+    private func performExit(suppressRestoreIssue: Bool) async {
         guard state == .active else { return }
         state = .exiting
         exitShortcut.stop()
@@ -173,7 +218,7 @@ final class StandbyController {
         // A dimming pass already talking to a monitor must finish before its brightness is restored.
         displayChangeTask?.cancel()
         await displayChangeTask?.value
-        await finishRestoring(activeSnapshot)
+        await finishRestoring(activeSnapshot, suppressRestoreIssue: suppressRestoreIssue)
     }
 
     func requestExitShortcutAuthorization() {
@@ -181,12 +226,21 @@ final class StandbyController {
     }
 
     #if DEBUG
+    func waitForPendingAutoExit() async {
+        await autoExitTask?.value
+    }
+
+    func waitForPendingRestore() async {
+        await pendingRestoreTask?.value
+    }
+
     func waitForPendingShortcutExit() async {
         await shortcutExitTask?.value
     }
 
     func waitForPendingDisplayChange() async {
         await displayChangeTask?.value
+        await pendingRestoreTask?.value
     }
     #endif
 
@@ -236,9 +290,10 @@ final class StandbyController {
         // Without a built-in display, disabling the external ones would leave no screen at all.
         let externalIDs = builtInID == nil ? [] : externalDisplays.activeExternalDisplayIDs()
         var snapshot = StandbySnapshot(
-            builtInDisplay: builtInState,
+            builtInDisplay: builtInState ?? base.builtInDisplay,
             disabledDisplayIDs: externalIDs,
-            dimmedExternalDisplays: base.dimmedExternalDisplays
+            dimmedExternalDisplays: base.dimmedExternalDisplays,
+            disabledDisplayIdentities: externalDisplays.displayIdentities(for: externalIDs)
         )
         // Saved before anything changes, so the next launch can undo a crash halfway through.
         snapshotStore.save(snapshot)
@@ -255,6 +310,14 @@ final class StandbyController {
         }
         let disabledIDs = externalIDs.isEmpty ? [] : await externalDisplays.disableDisplays(externalIDs)
         snapshot.disabledDisplayIDs = disabledIDs
+        snapshot.disabledDisplayIdentities.removeAll { !disabledIDs.contains($0.displayID) }
+
+        if entryInterrupted || (builtInID != nil && !isBuiltInDisplayActive) {
+            state = .exiting
+            snapshotStore.save(snapshot)
+            await finishRestoring(snapshot, suppressRestoreIssue: true)
+            return
+        }
 
         guard isDimmed || !disabledIDs.isEmpty else {
             await finishRestoring(snapshot)
@@ -432,13 +495,51 @@ final class StandbyController {
 
     // MARK: - Display changes
 
-    private func displaysDidChange() {
-        refreshDisplayAvailability()
-        if state == .active, mode == .dimAll {
-            // macOS lights the built-in display at its usual brightness and MonitorControl resets colors
-            // right now and again a second later; re-dim at once and keep at it for a few seconds.
-            startDisplayChangeBurst()
+    private func handleSessionEvent(_ event: StandbySessionEvent) {
+        let waking = event == .didWake || event == .screenDidUnlock
+        if waking { refreshDisplayAvailability() }
+        handleInterruption(waking: waking)
+    }
+
+    private func handleInterruption(waking: Bool) {
+        switch state {
+        case .entering where enteringDisconnect:
+            entryInterrupted = true
+            retryAfterExit = retryAfterExit || waking
+        case .active where mode == .disconnectExternal:
+            retryAfterExit = retryAfterExit || waking
+            guard autoExitTask == nil else { return }
+            autoExitTask = Task { [weak self] in
+                guard let self else { return }
+                await performExit(suppressRestoreIssue: true)
+                autoExitTask = nil
+            }
+        case .exiting where waking && pendingRestoreTask == nil:
+            retryAfterExit = true
+        case .inactive where waking:
+            scheduleWakeRestoreRetries()
+        default:
+            break
         }
+    }
+
+    private func displaysDidChange() {
+        let wasOpen = isBuiltInDisplayActive
+        refreshDisplayAvailability()
+        if !isBuiltInDisplayActive {
+            handleInterruption(waking: false)
+        } else if !wasOpen {
+            handleInterruption(waking: true)
+        }
+        if state == .inactive {
+            if isBuiltInDisplayActive || snapshotStore.load()?.disabledDisplayIDs.isEmpty == true {
+                scheduleWakeRestoreRetries()
+            }
+            return
+        }
+        guard state == .active, mode == .dimAll else { return }
+        // Re-dim immediately and again while macOS is settling the display configuration.
+        startDisplayChangeBurst()
         // Passes run one after another so two of them never record the same display.
         let previousTask = displayChangeTask
         previousTask?.cancel()
@@ -454,27 +555,32 @@ final class StandbyController {
     }
 
     private func applyDisplayChange() async {
-        switch state {
-        case .active where mode == .dimAll:
-            // Re-dims everything as well: a display utility may restore its own brightness on reconnect.
-            _ = await dimActiveDisplays()
-        case .inactive:
-            await restorePendingSnapshot()
-        default:
-            break
-        }
+        guard state == .active, mode == .dimAll else { return }
+        _ = await dimActiveDisplays()
     }
 
-    /// Restores settings left for a display that was off when standby ended, once it turns on.
-    private func restorePendingSnapshot() async {
-        guard let pending = snapshotStore.load() else { return }
-        state = .exiting
-        let remaining = await restore(pending)
-        state = .inactive
-        if let remaining {
-            snapshotStore.save(remaining)
-        } else {
-            snapshotStore.clear()
+    /// Wake, unlock and display notifications share one bounded sequence of restore attempts.
+    private func scheduleWakeRestoreRetries() {
+        guard pendingRestoreTask == nil, snapshotStore.load() != nil else { return }
+        pendingRestoreTask = Task { [weak self, wakeRestoreRetryDelays] in
+            defer { self?.pendingRestoreTask = nil }
+            for (index, delay) in wakeRestoreRetryDelays.enumerated() {
+                do { try await Task.sleep(for: delay) } catch { return }
+                guard !Task.isCancelled, let self, state == .inactive,
+                      let pending = snapshotStore.load() else { return }
+                state = .exiting
+                let remaining = await restore(pending)
+                state = .inactive
+                guard let remaining else {
+                    snapshotStore.clear()
+                    if presentedIssue == .restoreIncomplete { presentedIssue = nil }
+                    onDidExit?()
+                    return
+                }
+                snapshotStore.save(remaining)
+                guard !Task.isCancelled, hasFailures(remaining) else { return }
+                if index == wakeRestoreRetryDelays.count - 1 { presentedIssue = .restoreIncomplete }
+            }
         }
     }
 
@@ -517,7 +623,7 @@ final class StandbyController {
     /// Restores `snapshot`, releases the awake hold and leaves standby. Anything that could not be
     /// restored stays in the store: for a display that is off, until it turns on; otherwise for
     /// `recoverIfNeeded()` on the next launch.
-    private func finishRestoring(_ snapshot: StandbySnapshot?) async {
+    private func finishRestoring(_ snapshot: StandbySnapshot?, suppressRestoreIssue: Bool = false) async {
         colorDimmingTask?.cancel()
         colorDimmingTask = nil
         displayChangeBurstTask?.cancel()
@@ -538,13 +644,18 @@ final class StandbyController {
         state = .inactive
         if let remaining {
             snapshotStore.save(remaining)
-            if hasFailures(remaining) {
+            if !suppressRestoreIssue && hasFailures(remaining) {
                 presentedIssue = .restoreIncomplete
             }
         } else {
             snapshotStore.clear()
+            if presentedIssue == .restoreIncomplete { presentedIssue = nil }
         }
-        onDidExit?()
+        if retryAfterExit {
+            retryAfterExit = false
+            scheduleWakeRestoreRetries()
+        }
+        if remaining == nil || !suppressRestoreIssue { onDidExit?() }
     }
 
     /// Displays come back first so windows return before brightness changes. Settings of displays that
@@ -552,7 +663,11 @@ final class StandbyController {
     private func restore(_ snapshot: StandbySnapshot?) async -> StandbySnapshot? {
         guard var remaining = snapshot else { return nil }
         if !remaining.disabledDisplayIDs.isEmpty {
-            remaining.disabledDisplayIDs = await externalDisplays.enableDisplays(remaining.disabledDisplayIDs)
+            let stillDisabled = await externalDisplays.enableDisplays(
+                remaining.disabledDisplayIDs, matching: remaining.disabledDisplayIdentities
+            )
+            remaining.disabledDisplayIDs = stillDisabled
+            remaining.disabledDisplayIdentities.removeAll { !stillDisabled.contains($0.displayID) }
         }
         let activeIDs = displayChanges.activeDisplayIDs()
         var stillDimmed: [StandbySnapshot.ExternalDisplayState] = []

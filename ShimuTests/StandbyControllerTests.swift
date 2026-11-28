@@ -16,6 +16,7 @@ struct StandbyControllerTests {
         let displayChanges: DisplayChangeMonitoringSpyingStub
         let snapshotStore: StandbySnapshotStoringSpyingStub
         let exitShortcut: StandbyExitShortcutMonitoringSpyingStub
+        let sessionMonitor: StandbySessionMonitoringSpyingStub
         let eventLog: StandbyEventLog
     }
 
@@ -26,7 +27,8 @@ struct StandbyControllerTests {
             brightness: 0.5,
             isAutoBrightnessEnabled: true
         ),
-        disabledDisplayIDs: [3]
+        disabledDisplayIDs: [3],
+        disabledDisplayIdentities: [.init(displayID: 3, vendorNumber: 0x10AC, modelNumber: 0x2701, serialNumber: 3)]
     )
 
     private func makeContext() -> Context {
@@ -46,6 +48,7 @@ struct StandbyControllerTests {
         snapshotStore.eventLog = eventLog
         let exitShortcut = StandbyExitShortcutMonitoringSpyingStub()
         exitShortcut.eventLog = eventLog
+        let sessionMonitor = StandbySessionMonitoringSpyingStub()
         let controller = StandbyController(
             power: power,
             brightness: brightness,
@@ -55,6 +58,8 @@ struct StandbyControllerTests {
             displayChanges: displayChanges,
             snapshotStore: snapshotStore,
             exitShortcut: exitShortcut,
+            sessionMonitor: sessionMonitor,
+            wakeRestoreRetryDelays: [.zero, .zero],
             displayChangeSettleDelay: .zero,
             colorDimmingCheckInterval: .seconds(3600),
             displayChangeBurstDuration: .zero
@@ -70,6 +75,7 @@ struct StandbyControllerTests {
             displayChanges: displayChanges,
             snapshotStore: snapshotStore,
             exitShortcut: exitShortcut,
+            sessionMonitor: sessionMonitor,
             eventLog: eventLog
         )
     }
@@ -198,7 +204,8 @@ struct StandbyControllerTests {
         // Then
         #expect(context.snapshotStore.storedSnapshot == StandbySnapshot(
             builtInDisplay: nil,
-            disabledDisplayIDs: [3]
+            disabledDisplayIDs: [3],
+            disabledDisplayIdentities: originalSnapshot.disabledDisplayIdentities
         ))
         #expect(context.controller.presentedIssue == .restoreIncomplete)
         #expect(context.controller.state == .inactive)
@@ -705,6 +712,169 @@ struct StandbyControllerTests {
         // Then
         #expect(context.eventLog.events.count == eventCount)
         #expect(context.controller.state == .active)
+    }
+
+    @Test("合盖后释放防睡眠并恢复本次断开的外屏")
+    func exitsOnLidClose() async {
+        // Given
+        let c = makeContext()
+        await c.controller.enter(.disconnectExternal)
+
+        // When
+        c.displayChanges.activeDisplayIDsToReturn = [3]
+        c.displayChanges.trigger()
+        await c.controller.waitForPendingAutoExit()
+
+        // Then
+        #expect(c.controller.state == .inactive)
+        #expect(!c.power.isHoldingAwake)
+        #expect(c.externalDisplays.enableCalls == [[3]])
+        #expect(c.snapshotStore.storedSnapshot?.builtInDisplay == originalSnapshot.builtInDisplay)
+    }
+
+    @Test("锁屏、系统睡眠或错过睡前通知后唤醒解锁，均结束断开外屏值守",
+          arguments: [StandbySessionEvent.screenDidLock, .willSleep, .didWake, .screenDidUnlock])
+    func exitsOnSessionEvent(event: StandbySessionEvent) async {
+        // Given
+        let c = makeContext()
+        await c.controller.enter(.disconnectExternal)
+
+        // When
+        c.sessionMonitor.trigger(event)
+        await c.controller.waitForPendingAutoExit()
+
+        // Then
+        #expect(c.controller.state == .inactive)
+        #expect(c.externalDisplays.enableCalls == [[3]])
+        #expect(c.snapshotStore.storedSnapshot == nil)
+    }
+
+    @Test("睡前失败静默保留，解锁按需尝试一次或两次，耗尽后提示", arguments: [0, 1, 2])
+    func retriesAfterWake(failures: Int) async {
+        // Given
+        let c = makeContext()
+        await c.controller.enter(.disconnectExternal)
+        c.externalDisplays.stillDisabledIDsToReturn = [3]
+        c.sessionMonitor.trigger(.willSleep)
+        await c.controller.waitForPendingAutoExit()
+        #expect(c.controller.presentedIssue == nil)
+        #expect(c.snapshotStore.storedSnapshot?.disabledDisplayIdentities == originalSnapshot.disabledDisplayIdentities)
+        var attempts = 0
+        c.externalDisplays.enableHandler = { ids, _ in
+            attempts += 1
+            return attempts <= failures ? ids : []
+        }
+
+        // When
+        c.sessionMonitor.trigger(.didWake)
+        c.sessionMonitor.trigger(.screenDidUnlock)
+        await c.controller.waitForPendingRestore()
+
+        // Then
+        #expect(attempts == min(failures + 1, 2))
+        #expect(c.controller.presentedIssue == (failures == 2 ? .restoreIncomplete : nil))
+        #expect((c.snapshotStore.storedSnapshot == nil) == (failures < 2))
+    }
+
+    @Test("睡前退出尚未完成时收到唤醒，补做恢复")
+    func wakeDuringExit() async {
+        // Given
+        let c = makeContext()
+        await c.controller.enter(.disconnectExternal)
+        let gate = AsyncGate()
+        c.externalDisplays.enableHandler = { ids, _ in
+            await gate.wait()
+            return ids
+        }
+        c.sessionMonitor.trigger(.screenDidLock)
+        await gate.waitUntilOccupied()
+
+        // When
+        c.sessionMonitor.trigger(.screenDidUnlock)
+        c.externalDisplays.enableHandler = nil
+        await gate.open()
+        await c.controller.waitForPendingAutoExit()
+        await c.controller.waitForPendingRestore()
+
+        // Then
+        #expect(c.externalDisplays.enableCalls == [[3], [3]])
+        #expect(c.snapshotStore.storedSnapshot == nil)
+    }
+
+    @Test("断屏事务途中锁屏，完成后立即撤销")
+    func interruptedEntry() async {
+        // Given
+        let c = makeContext()
+        let gate = AsyncGate()
+        c.externalDisplays.disableHandler = { ids in await gate.wait(); return ids }
+        let entering = Task { await c.controller.enter(.disconnectExternal) }
+        await gate.waitUntilOccupied()
+
+        // When
+        c.sessionMonitor.trigger(.screenDidLock)
+        await gate.open()
+        await entering.value
+
+        // Then
+        #expect(c.controller.state == .inactive)
+        #expect(c.externalDisplays.enableCalls == [[3]])
+        #expect(!c.power.isHoldingAwake)
+    }
+
+    @Test("全部调暗时锁屏、合盖和唤醒继续值守")
+    func dimAllIgnoresSessionInterruption() async {
+        // Given
+        let c = makeContext()
+        await c.controller.enter(.dimAll)
+
+        // When
+        c.displayChanges.activeDisplayIDsToReturn = [3]
+        c.displayChanges.trigger()
+        c.sessionMonitor.trigger(.screenDidLock)
+        c.sessionMonitor.trigger(.didWake)
+        await c.controller.waitForPendingDisplayChange()
+
+        // Then
+        #expect(c.controller.state == .active)
+        #expect(c.power.isHoldingAwake)
+    }
+
+    @Test("新会话等待进行中的重连写回快照")
+    func entryJoinsRestore() async {
+        // Given
+        let c = makeContext()
+        c.snapshotStore.storedSnapshot = originalSnapshot
+        let gate = AsyncGate()
+        c.externalDisplays.enableHandler = { _, _ in await gate.wait(); return [] }
+        c.sessionMonitor.trigger(.didWake)
+        await gate.waitUntilOccupied()
+
+        // When
+        let entering = Task { await c.controller.enter(.disconnectExternal) }
+        await gate.open()
+        await entering.value
+
+        // Then
+        #expect(c.controller.state == .active)
+        #expect(c.externalDisplays.enableCalls == [[3]])
+        #expect(c.snapshotStore.storedSnapshot == originalSnapshot)
+    }
+
+    @Test("只持久化和恢复实际断开的显示器身份")
+    func restoresOnlyDisabledIdentities() async {
+        // Given
+        let c = makeContext()
+        c.externalDisplays.activeExternalDisplayIDsToReturn = [3, 4]
+        c.externalDisplays.disabledIDsToReturn = [3]
+
+        // When
+        await c.controller.enter(.disconnectExternal)
+        let identities = c.snapshotStore.storedSnapshot?.disabledDisplayIdentities
+        await c.controller.exit()
+
+        // Then
+        #expect(identities == originalSnapshot.disabledDisplayIdentities)
+        #expect(c.externalDisplays.enableIdentityCalls == [originalSnapshot.disabledDisplayIdentities])
     }
 
     @Test("断开外接屏的值守结束时不通知颜色变化")

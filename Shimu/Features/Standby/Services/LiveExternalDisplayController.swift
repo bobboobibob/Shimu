@@ -17,25 +17,40 @@ struct LiveExternalDisplayController: ExternalDisplayControlling {
     }
 
     func enableDisplays(_ displayIDs: [CGDirectDisplayID], matching identities: [ExternalDisplayIdentity]) async -> [CGDirectDisplayID] {
-        // Re-enabling an already active display can fail even though it is usable.
-        let activeIDs = Set(DisplayList.active())
-        let disabledIDs = displayIDs.filter { !activeIDs.contains($0) }
-        guard !disabledIDs.isEmpty else { return [] }
-        let enabledIDs = await DisplayConfigurationWorker.setEnabled(true, for: disabledIDs)
+        let online = displayIdentities(for: DisplayList.online())
+        let directIDs = displayIDs.filter { id in
+            guard let current = online.first(where: { $0.displayID == id }) else { return true }
+            return CGDisplayIsBuiltin(id) == 0 && !identities.contains {
+                $0.displayID == id && $0.conflicts(with: current)
+            }
+        }
+        let activeBefore = Set(DisplayList.active())
+        let enabledIDs = await DisplayConfigurationWorker.setEnabled(true, for: directIDs.filter { !activeBefore.contains($0) })
         let active = Set(DisplayList.active())
-        let remaining = disabledIDs.filter { !active.contains($0) && !enabledIDs.contains($0) }
+        let restoredDirectly = Set(enabledIDs).union(active.intersection(directIDs))
+
+        // macOS can also bring a monitor back by itself under its new ID. Match against the
+        // entire online inventory so a second, identical inactive monitor stays ambiguous.
+        let externals = displayIdentities(for: DisplayList.online().filter { CGDisplayIsBuiltin($0) == 0 })
+        let known = ExternalDisplayIdentityMatcher.fallbackDisplayIDs(
+            forUnrestoredIDs: identities.map(\.displayID), recordedIdentities: identities,
+            inactiveOnlineExternals: externals
+        )
+        let remaining = displayIDs.filter { id in
+            !restoredDirectly.contains(id) && !(known[id].map(active.contains) ?? false)
+        }
         guard !remaining.isEmpty else { return [] }
 
-        let online = DisplayList.online().filter { !active.contains($0) && CGDisplayIsBuiltin($0) == 0 }
+        let inactive = externals.filter { !active.contains($0.displayID) }
         let replacements = ExternalDisplayIdentityMatcher.fallbackDisplayIDs(
             forUnrestoredIDs: remaining, recordedIdentities: identities,
-            inactiveOnlineExternals: displayIdentities(for: online)
+            inactiveOnlineExternals: inactive
         )
         guard !replacements.isEmpty else { return remaining }
         let changed = await DisplayConfigurationWorker.setEnabled(true, for: Array(replacements.values))
         let restored = Set(changed).union(DisplayList.active())
         return remaining.filter { original in
-            !restored.contains(original) && !(replacements[original].map(restored.contains) ?? false)
+            !(replacements[original].map(restored.contains) ?? false)
         }
     }
 }

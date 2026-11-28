@@ -27,6 +27,20 @@ struct ExternalDisplayIdentityMatcherTests {
         #expect(result == expected)
     }
 
+    @Test("相同显示器 ID 若已分配给另一台硬件则拒绝直接启用")
+    func rejectsReusedID() {
+        // Given
+        let saved = screen(3, 12)
+
+        // When
+        let different = saved.conflicts(with: screen(3, 13))
+        let unreported = saved.conflicts(with: screen(3, 0))
+
+        // Then
+        #expect(different)
+        #expect(!unreported)
+    }
+
     @Test("旧快照仅在单一候选时恢复", arguments: [1, 2])
     func legacy(candidateCount: Int) {
         // Given

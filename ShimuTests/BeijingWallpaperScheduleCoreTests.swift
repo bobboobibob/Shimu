@@ -165,9 +165,26 @@ struct BeijingWallpaperScheduleCoreTests {
         // When
         f.schedule.requestCheck()
         f.schedule.requestCheck()
-        let drained = f.schedule.checkTask
         await gate.open()
-        await drained?.value
+        await f.schedule.waitUntilIdle()
+        // Then
+        #expect(calls == 2)
+        #expect(f.dates.count == 1)
+    }
+
+    @Test("在执行回调内请求并等待检查不会等待自身")
+    func reentrantCheck() async {
+        // Given
+        let f = Fixture()
+        let schedule = f.schedule
+        var calls = 0
+        schedule.syncEnabledState { [weak schedule] _ in
+            calls += 1
+            if calls == 1 { await schedule?.check() }
+            return .blocked
+        }
+        // When
+        await schedule.waitUntilIdle()
         // Then
         #expect(calls == 2)
         #expect(f.dates.count == 1)
@@ -179,12 +196,12 @@ struct BeijingWallpaperScheduleCoreTests {
         let f = Fixture()
         var count = 0
         f.schedule.syncEnabledState { _ in count += 1; return .blocked }
-        await f.schedule.checkTask?.value
+        await f.schedule.waitUntilIdle()
         // When
         f.workspace.post(name: NSWorkspace.didWakeNotification, object: nil)
-        await f.schedule.checkTask?.value
+        await f.schedule.waitUntilIdle()
         f.system.post(name: .NSSystemClockDidChange, object: nil)
-        await f.schedule.checkTask?.value
+        await f.schedule.waitUntilIdle()
         f.defaults.set(false, forKey: BeijingWallpaperSchedulePreference.key)
         f.schedule.syncEnabledState { _ in Issue.record("关闭后执行了回调"); return .completed }
         f.system.post(name: .NSSystemClockDidChange, object: nil)
@@ -192,6 +209,5 @@ struct BeijingWallpaperScheduleCoreTests {
         #expect(count == 3)
         #expect(f.fire == nil)
         #expect(f.cancellations == 3)
-        #expect(f.schedule.checkTask == nil)
     }
 }

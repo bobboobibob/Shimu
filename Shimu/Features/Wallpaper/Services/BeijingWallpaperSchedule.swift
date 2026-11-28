@@ -3,7 +3,6 @@ import AppKit
 /// 管理北京时间轮换的时段、游标和下一次检查。
 @MainActor
 final class BeijingWallpaperSchedule {
-    static let enabledKey = BeijingWallpaperSchedulePreference.key
     private let stateKey = "beijingWallpaperScheduleState.v1"
 
     /// 由北京时间边界确定的半开时段。
@@ -45,7 +44,8 @@ final class BeijingWallpaperSchedule {
     private var wakeObserver: (any NSObjectProtocol)?
     private var clockObserver: (any NSObjectProtocol)?
     private var apply: ((Period) async -> BeijingWallpaperScheduleOutcome)?
-    private(set) var checkTask: Task<Void, Never>?
+    private var isApplyingPeriod = false
+    private var checkTask: Task<Void, Never>?
     private var needsRecheck = false
     private var retryPeriodStart: Date?
     private var busyRetries = 0
@@ -151,9 +151,14 @@ final class BeijingWallpaperSchedule {
         checkTask = Task { [weak self] in await self?.runCheckLoop() }
     }
 
-    /// 发起检查并等待这一轮合并的事件处理完毕。
+    /// 发起检查。执行回调期间只合并请求，避免回调等待自身。
     func check() async {
         requestCheck()
+        if !isApplyingPeriod { await waitUntilIdle() }
+    }
+
+    /// 等待已经发起的检查完成，不触发新一轮。
+    func waitUntilIdle() async {
         await checkTask?.value
     }
 
@@ -161,8 +166,8 @@ final class BeijingWallpaperSchedule {
         // stop 后可能已经开启另一轮；旧任务不能清除新任务的句柄。
         defer { if !Task.isCancelled { checkTask = nil } }
         repeat {
-            needsRecheck = false
             guard !Task.isCancelled, isEnabled, let apply else { return }
+            needsRecheck = false
             cancelTimer?()
             cancelTimer = nil
             let period = currentPeriod
@@ -170,8 +175,12 @@ final class BeijingWallpaperSchedule {
                 resetRetries()
                 retryPeriodStart = period.start
             }
+            isApplyingPeriod = true
             let outcome = isDue(period) ? await apply(period) : .completed
-            guard !Task.isCancelled, isEnabled else { return }
+            // A cancelled task may finish after a new session has started.
+            guard !Task.isCancelled else { return }
+            isApplyingPeriod = false
+            guard isEnabled else { return }
             if needsRecheck { continue }
             let date = now()
             let fireDate = Period(containing: date) == period
@@ -208,6 +217,7 @@ final class BeijingWallpaperSchedule {
     func stop() {
         checkTask?.cancel()
         checkTask = nil
+        isApplyingPeriod = false
         needsRecheck = false
         apply = nil
         cancelTimer?()

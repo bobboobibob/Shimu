@@ -377,7 +377,7 @@ final class ShimuAppModel {
             if wallpaperSchedule.isDue(period) {
                 // Start through the scheduler so a failed startup attempt also observes its retry budget.
                 syncWallpaperSchedule()
-                await wallpaperSchedule.checkTask?.value
+                await wallpaperSchedule.waitUntilIdle()
                 guard wallpaperSchedule.isDue(period), !isScheduleSuspended(),
                       !isGlobalSystemWriteInProgress else { return }
             } else if wallpaperSchedule.hasCompleted(period), systemAppearanceMode == period.mode {

@@ -123,11 +123,11 @@ struct BeijingWallpaperScheduleTests {
         f.library.appearanceBindingToReturn = .empty
         await f.loadLibrary()
         f.model.syncWallpaperSchedule()
-        await f.schedule.checkTask?.value
+        await f.schedule.waitUntilIdle()
         #expect(f.model.scheduledFailureMessage != nil)
         // When
         f.model.setAppearanceAssignment(true, for: f.items[1], mode: .light)
-        await f.schedule.checkTask?.value
+        await f.schedule.waitUntilIdle()
         // Then
         #expect(f.applier.applyCalls == [f.items[1].url])
         #expect(f.model.scheduledFailureMessage == nil)
@@ -141,11 +141,11 @@ struct BeijingWallpaperScheduleTests {
         f.appearance.currentModeToReturn = .dark
         f.explanation.hasExplained = false
         f.model.syncWallpaperSchedule()
-        await f.schedule.checkTask?.value
+        await f.schedule.waitUntilIdle()
         // When
         await f.model.requestAppearanceChange(.light)
         await f.model.confirmAppearanceAutomationExplanation()
-        await f.schedule.checkTask?.value
+        await f.schedule.waitUntilIdle()
         // Then
         #expect(f.schedule.hasCompleted(f.schedule.currentPeriod))
         #expect(f.model.scheduledFailureMessage == nil)
@@ -171,14 +171,14 @@ struct BeijingWallpaperScheduleTests {
         f.suspended = true
         await f.loadLibrary()
         f.model.syncWallpaperSchedule()
-        await f.schedule.checkTask?.value
+        await f.schedule.waitUntilIdle()
         #expect(await f.run() == .suspended)
         #expect(f.applier.applyCalls.isEmpty && f.appearance.setModeCalls.isEmpty)
         #expect(!f.schedule.hasCompleted(f.schedule.currentPeriod))
         // When
         f.suspended = false
         f.model.checkWallpaperScheduleIfNeeded()
-        await f.schedule.checkTask?.value
+        await f.schedule.waitUntilIdle()
         // Then
         #expect(f.applier.applyCalls == [f.items[0].url])
     }
@@ -262,7 +262,7 @@ struct BeijingWallpaperScheduleTests {
         #expect(f.model.appearanceError == nil && f.model.scheduledFailureMessage != nil)
         #expect(!f.schedule.hasCompleted(f.schedule.currentPeriod))
         f.model.syncWallpaperSchedule()
-        await f.schedule.checkTask?.value
+        await f.schedule.waitUntilIdle()
         #expect(f.appearance.setModeCalls == [.light])
     }
 

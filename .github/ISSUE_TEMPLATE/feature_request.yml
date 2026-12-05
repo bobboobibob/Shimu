@@ -1,0 +1,15 @@
+name: 功能建议 / Feature request
+description: 描述使用场景和所需改进 / Suggest an improvement
+body:
+  - type: textarea
+    id: use-case
+    attributes:
+      label: 使用场景与遇到的问题 / Use case and current limitation
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 希望达到的效果 / Desired outcome
+    validations:
+      required: true

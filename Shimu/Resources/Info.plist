@@ -27,7 +27,7 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>时幕需要控制系统外观，以便在应用桌面场景时切换浅色或深色模式。</string>
+	<string>时幕通过“系统事件”切换 macOS 的浅色或深色外观，用于菜单栏外观按钮、壁纸联动和定时切换。</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>UTExportedTypeDeclarations</key>

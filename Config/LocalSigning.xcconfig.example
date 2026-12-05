@@ -1,0 +1,4 @@
+// Optional for local certificate-signed builds. Copy to LocalSigning.xcconfig,
+// enter your team ID, then pass -xcconfig Config/LocalSigning.xcconfig to xcodebuild.
+// The GitHub release workflow uses an ad-hoc signature and needs no team.
+DEVELOPMENT_TEAM = <YOUR_TEAM_ID>

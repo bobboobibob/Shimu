@@ -1,0 +1,25 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run ShimuTests
+        shell: bash
+        run: |
+          xcodebuild -version
+          args=(-project Shimu.xcodeproj -scheme Shimu -destination 'platform=macOS,arch=arm64' CODE_SIGNING_ALLOWED=NO)
+          xcodebuild "${args[@]}" -configuration Release build
+          xcodebuild "${args[@]}" -configuration Debug test -only-testing:ShimuTests \
+            -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/Unit.xcresult"
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Unit.xcresult" | tee "$RUNNER_TEMP/tests.json"
+          jq -e '.result == "Passed" and .passedTests > 0 and .failedTests == 0 and .skippedTests == 0' "$RUNNER_TEMP/tests.json"

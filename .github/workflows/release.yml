@@ -1,0 +1,48 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  package:
+    runs-on: macos-26
+    timeout-minutes: 25
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Require a version tag (select the tag for manual runs)
+        shell: bash
+        run: |
+          [[ "$GITHUB_REF_TYPE" == tag && "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+      - uses: actions/checkout@v4
+      - name: Build, sign and package
+        shell: bash
+        run: |
+          xcodebuild -version
+          xcodebuild -project Shimu.xcodeproj -scheme Shimu -configuration Release \
+            -destination 'generic/platform=macOS' -derivedDataPath "$RUNNER_TEMP/build" \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
+          app="$RUNNER_TEMP/build/Build/Products/Release/Shimu.app"
+          [[ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" == "${TAG#v}" ]]
+          [[ "$(lipo -archs "$app/Contents/MacOS/Shimu")" == arm64 ]]
+          codesign --force --deep --sign - --entitlements Shimu/Resources/Shimu.entitlements "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -d --entitlements - "$app" > "$RUNNER_TEMP/signed.plist"
+          diff <(plutil -convert json -o - Shimu/Resources/Shimu.entitlements | jq -S .) \
+               <(plutil -convert json -o - "$RUNNER_TEMP/signed.plist" | jq -S .)
+          zip="Shimu-$TAG-macOS-arm64.zip"
+          ditto -c -k --keepParent "$app" "$zip"
+          shasum -a 256 "$zip" > SHA256SUMS.txt
+      - name: Publish release and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" --verify-tag --title "Shimu $TAG" \
+            --notes-file .github/release-notes.md "Shimu-$TAG-macOS-arm64.zip" SHA256SUMS.txt

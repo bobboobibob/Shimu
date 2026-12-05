@@ -6,3 +6,7 @@ DerivedData/
 *.zip
 xcuserdata/
 *.xcuserstate
+Config/LocalSigning.xcconfig
+*.dmg
+*.pkg
+.swiftpm/

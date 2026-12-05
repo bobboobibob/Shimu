@@ -1,0 +1,35 @@
+name: 故障报告 / Bug report
+description: 报告可复现的异常 / Report unexpected behavior
+body:
+  - type: input
+    id: version
+    attributes:
+      label: 时幕版本与安装来源 / Shimu version and installation source
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: macOS 版本与芯片 / macOS version and chip
+      placeholder: macOS 14.8, Apple M2
+    validations:
+      required: true
+  - type: input
+    id: displays
+    attributes:
+      label: 外接显示器型号与连接方式 / External display model and connection
+      description: 没有请填「无」 / Enter “none” if applicable.
+    validations:
+      required: true
+  - type: input
+    id: permissions
+    attributes:
+      label: 自动化与输入监控权限状态 / Automation and Input Monitoring status
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤、预期与实际结果 / Steps, expected and actual results
+    validations:
+      required: true

@@ -32,9 +32,11 @@ jobs:
           app="$RUNNER_TEMP/build/Build/Products/Release/Shimu.app"
           [[ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" == "${TAG#v}" ]]
           [[ "$(lipo -archs "$app/Contents/MacOS/Shimu")" == arm64 ]]
+          mkdir -p "$app/Contents/Resources"
+          install -m 644 LICENSE "$app/Contents/Resources/LICENSE"
           codesign --force --deep --sign - --entitlements Shimu/Resources/Shimu.entitlements "$app"
           codesign --verify --deep --strict --verbose=2 "$app"
-          codesign -d --entitlements - "$app" > "$RUNNER_TEMP/signed.plist"
+          codesign -d --entitlements - --xml "$app" > "$RUNNER_TEMP/signed.plist"
           diff <(plutil -convert json -o - Shimu/Resources/Shimu.entitlements | jq -S .) \
                <(plutil -convert json -o - "$RUNNER_TEMP/signed.plist" | jq -S .)
           zip="Shimu-$TAG-macOS-arm64.zip"

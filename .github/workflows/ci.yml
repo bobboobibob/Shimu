@@ -13,6 +13,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Build and run ShimuTests
         shell: bash
         run: |
@@ -22,4 +24,5 @@ jobs:
           xcodebuild "${args[@]}" -configuration Debug test -only-testing:ShimuTests \
             -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/Unit.xcresult"
           xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Unit.xcresult" | tee "$RUNNER_TEMP/tests.json"
-          jq -e '.result == "Passed" and .passedTests > 0 and .failedTests == 0 and .skippedTests == 0' "$RUNNER_TEMP/tests.json"
+          jq -e '.result == "Passed" and .passedTests > 0 and .passedTests == .totalTestCount
+            and .failedTests == 0 and .skippedTests == 0' "$RUNNER_TEMP/tests.json"

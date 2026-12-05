@@ -10,8 +10,8 @@
 
 发布包适用于 **Apple Silicon（M 系列）和 macOS 14.0 或更高版本**。时幕使用免费的 Ad-hoc 签名，未经 Apple Developer ID 签名或公证。应用界面目前为简体中文。
 
-1. 从 [GitHub Releases](https://github.com/bobboobibob/Shimu/releases/latest) 下载名称以 `macOS-arm64.zip` 结尾的文件，以及同一版本的 `SHA256SUMS.txt`。在终端进入下载目录，运行 `shasum -a 256 -c SHA256SUMS.txt`，确认 ZIP 的结果为 `OK`。
-2. 解压 ZIP，把 `Shimu.app` 拖入「应用程序」，双击打开。启动后从菜单栏进入时幕。
+1. 从 [GitHub Releases](https://github.com/bobboobibob/Shimu/releases/latest) 下载名称以 `macOS-arm64.dmg` 结尾的磁盘镜像，以及同一版本的 `SHA256SUMS.txt`。在终端进入下载目录，运行 `shasum -a 256 -c SHA256SUMS.txt`，确认 DMG 的结果为 `OK`。
+2. 双击 DMG，将窗口中的 `Shimu.app` 拖到旁边的「Applications」（应用程序）文件夹。复制完成后推出「Shimu」磁盘镜像，从「应用程序」打开时幕。启动后可以在菜单栏找到它。
 3. 若 macOS 提示「无法验证开发者」，先关闭提示，再到「系统设置 → 隐私与安全性」底部找到时幕，点击「仍要打开」并确认。[Apple 首次打开说明](https://support.apple.com/zh-cn/102445)
 4. 若 Apple Silicon Mac 提示「已损坏，无法打开」，也可能是浏览器添加的隔离属性影响了未公证应用。先确认第 1 步校验成功，并运行下列第一条命令验证应用签名。若验签失败，请重新下载。若通过且确认来自本项目 Release，可运行第二条命令清除此应用的扩展属性，再次打开。
 

@@ -8,12 +8,12 @@ Shimu is a native macOS menu bar app for your local wallpaper library. Match wal
 
 ## Install and open
 
-The release ZIP requires **Apple Silicon and macOS 14.0 or later**. It uses an ad-hoc signature and has no Apple Developer ID certificate or notarization.
+The release DMG requires **Apple Silicon and macOS 14.0 or later**. The app uses an ad-hoc signature and has no Apple Developer ID certificate or notarization.
 
-1. Download the `macOS-arm64.zip` file and `SHA256SUMS.txt` from the same [GitHub Release](https://github.com/bobboobibob/Shimu/releases/latest). In their download directory, run `shasum -a 256 -c SHA256SUMS.txt` and check for `OK`.
-2. Unzip, drag `Shimu.app` to Applications, and open it. Look for Shimu in the menu bar.
+1. Download the disk image ending in `macOS-arm64.dmg` and `SHA256SUMS.txt` from the same [GitHub Release](https://github.com/bobboobibob/Shimu/releases/latest). In their download directory, run `shasum -a 256 -c SHA256SUMS.txt` and check that the DMG reports `OK`.
+2. Double-click the DMG and drag `Shimu.app` onto the Applications folder in the window. When the copy finishes, eject the Shimu disk image and open Shimu from Applications. Look for it in the menu bar.
 3. If macOS cannot verify the developer, dismiss the alert. Go to **System Settings → Privacy & Security**, scroll to Shimu, click **Open Anyway**, and confirm. [Apple’s first-open instructions](https://support.apple.com/en-us/102445)
-4. An “app is damaged” message on Apple Silicon can occur when a browser attaches quarantine attributes to an unnotarized app. Verify the ZIP as above and run the first command below. If verification fails, download a fresh copy. If it passes and you trust the release, the second command clears extended attributes on this app. Open it again.
+4. An “app is damaged” message on Apple Silicon can occur when a browser attaches quarantine attributes to an unnotarized app. Verify the DMG as above and run the first command below. If verification fails, download a fresh copy. If it passes and you trust the release, the second command clears extended attributes on this app. Open it again.
 
 ```bash
 codesign --verify --deep --strict /Applications/Shimu.app

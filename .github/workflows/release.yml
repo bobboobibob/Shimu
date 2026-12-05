@@ -22,29 +22,53 @@ jobs:
         run: |
           [[ "$GITHUB_REF_TYPE" == tag && "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
       - uses: actions/checkout@v4
-      - name: Build, sign and package
+        with:
+          persist-credentials: false
+      - name: Build, sign and verify disk image
         shell: bash
         run: |
           xcodebuild -version
           xcodebuild -project Shimu.xcodeproj -scheme Shimu -configuration Release \
             -destination 'generic/platform=macOS' -derivedDataPath "$RUNNER_TEMP/build" \
             ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
-          app="$RUNNER_TEMP/build/Build/Products/Release/Shimu.app"
-          [[ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" == "${TAG#v}" ]]
-          [[ "$(lipo -archs "$app/Contents/MacOS/Shimu")" == arm64 ]]
+          staging=$(mktemp -d "$RUNNER_TEMP/staging.XXXXXXXX")
+          trap 'rm -rf "$staging"' EXIT
+          app="$staging/Shimu.app"
+          ditto "$RUNNER_TEMP/build/Build/Products/Release/Shimu.app" "$app"
           mkdir -p "$app/Contents/Resources"
           install -m 644 LICENSE "$app/Contents/Resources/LICENSE"
           codesign --force --deep --sign - --entitlements Shimu/Resources/Shimu.entitlements "$app"
-          codesign --verify --deep --strict --verbose=2 "$app"
-          codesign -d --entitlements - --xml "$app" > "$RUNNER_TEMP/signed.plist"
-          diff <(plutil -convert json -o - Shimu/Resources/Shimu.entitlements | jq -S .) \
-               <(plutil -convert json -o - "$RUNNER_TEMP/signed.plist" | jq -S .)
-          zip="Shimu-$TAG-macOS-arm64.zip"
-          ditto -c -k --keepParent "$app" "$zip"
-          shasum -a 256 "$zip" > SHA256SUMS.txt
+          bash .github/scripts/verify-release-app.sh "$app" "$TAG"
+          ln -s /Applications "$staging/Applications"
+          out="$RUNNER_TEMP/dist"
+          mkdir -p "$out"
+          dmg="Shimu-$TAG-macOS-arm64.dmg"
+          hdiutil create -volname Shimu -srcfolder "$staging" -format UDZO "$out/$dmg"
+          bash .github/scripts/verify-dmg.sh "$out/$dmg" "$TAG"
+          (cd "$out" && shasum -a 256 "$dmg" > SHA256SUMS.txt)
       - name: Publish release and checksums
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$TAG" --verify-tag --title "Shimu $TAG" \
-            --notes-file .github/release-notes.md "Shimu-$TAG-macOS-arm64.zip" SHA256SUMS.txt
+          dmg="Shimu-$TAG-macOS-arm64.dmg"
+          verify_asset_names() {
+            gh release view "$TAG" --json assets | jq -e --arg dmg "$dmg" \
+              '([.assets[].name] | sort) == (["SHA256SUMS.txt", $dmg] | sort)'
+          }
+          if state=$(gh release view "$TAG" --json isDraft --jq .isDraft); then
+            if [[ "$state" == false ]]; then
+              # A retry must preserve files people have already downloaded.
+              verify_asset_names
+              published=$(mktemp -d)
+              gh release download "$TAG" --dir "$published"
+              (cd "$published" && shasum -a 256 "$dmg" | diff SHA256SUMS.txt -)
+              bash .github/scripts/verify-dmg.sh "$published/$dmg" "$TAG"
+              exit 0
+            fi
+          else
+            gh release create "$TAG" --draft --verify-tag --title "Shimu $TAG" --notes-file .github/release-notes.md
+          fi
+          gh release upload "$TAG" "$RUNNER_TEMP/dist/$dmg" "$RUNNER_TEMP/dist/SHA256SUMS.txt" --clobber
+          verify_asset_names
+          gh release edit "$TAG" --draft=false

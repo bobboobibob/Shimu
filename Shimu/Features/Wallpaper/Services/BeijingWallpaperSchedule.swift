@@ -102,9 +102,11 @@ final class BeijingWallpaperSchedule {
     var darkTime: WallpaperScheduleTime { BeijingWallpaperSchedulePreference.darkTime(in: defaults) }
     var hasTimeConflict: Bool { lightTime == darkTime }
     var currentPeriod: Period? { period(at: now()) }
+    var configuredTimeZone: WallpaperScheduleTimeZone { BeijingWallpaperSchedulePreference.timeZone(in: defaults) }
+    var effectiveTimeZone: TimeZone { configuredTimeZone.resolvedTimeZone(systemTimeZone: timeZoneProvider) }
 
     private func period(at date: Date) -> Period? {
-        Period(containing: date, lightTime: lightTime, darkTime: darkTime, timeZone: timeZoneProvider())
+        Period(containing: date, lightTime: lightTime, darkTime: darkTime, timeZone: effectiveTimeZone)
     }
 
     /// 判断指定时段是否仍需执行。

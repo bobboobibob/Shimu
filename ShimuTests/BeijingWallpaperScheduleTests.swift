@@ -30,10 +30,10 @@ struct BeijingWallpaperScheduleTests {
         }
         private let environment = Environment()
 
-        init(selected: Int? = nil) {
+        init(selected: Int? = nil, instant: String = "2026-11-28T09:00:00+08:00") {
             defaults = UserDefaults(suiteName: suite)!
             defaults.set(true, forKey: BeijingWallpaperSchedulePreference.key)
-            let date = ISO8601DateFormatter().date(from: "2026-11-28T09:00:00+08:00")!
+            let date = ISO8601DateFormatter().date(from: instant)!
             schedule = BeijingWallpaperSchedule(
                 defaults: defaults, now: { date },
                 timeZoneProvider: { TimeZone(identifier: "Asia/Shanghai")! }, isReadableFile: { _ in true },
@@ -291,6 +291,22 @@ struct BeijingWallpaperScheduleTests {
         #expect(f.model.scheduledFailureMessage == nil)
         await f.model.applyWallpaper(at: f.items[1].url)
         #expect(f.applier.applyCalls == [f.items[1].url])
+    }
+
+    @Test("从北京切换到纽约立即应用深色外观和壁纸")
+    func switchTimeZone() async {
+        let f = Fixture(instant: "2026-11-28T05:00:00Z")
+        f.appearance.currentModeToReturn = .dark
+        await f.loadLibrary()
+        f.model.syncWallpaperSchedule()
+        await f.schedule.waitUntilIdle()
+        #expect(f.appearance.setModeCalls == [.light])
+        f.appearance.currentModeToReturn = .light
+        f.defaults.set("America/New_York", forKey: BeijingWallpaperSchedulePreference.timeZoneIdentifierKey)
+        f.model.rescheduleWallpaperSchedule()
+        await f.schedule.waitUntilIdle()
+        #expect(f.appearance.setModeCalls == [.light, .dark])
+        #expect(f.applier.applyCalls == [f.items[0].url, f.items[2].url])
     }
 
     @Test("冲突清除调度失败，解除后立即应用新的深色时段")

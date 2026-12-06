@@ -9,6 +9,10 @@ struct BeijingScheduleSettingsSection: View {
     private var lightMinutes = BeijingWallpaperSchedulePreference.defaultLightMinutes
     @AppStorage(BeijingWallpaperSchedulePreference.darkMinutesKey)
     private var darkMinutes = BeijingWallpaperSchedulePreference.defaultDarkMinutes
+    @AppStorage(BeijingWallpaperSchedulePreference.timeZoneIdentifierKey)
+    private var timeZoneIdentifier = BeijingWallpaperSchedulePreference.defaultTimeZoneIdentifier
+    @State private var isShowingTimeZonePicker = false
+    @State private var systemTimeZoneRevision = 0
 
     private struct Selection: Equatable {
         let light: WallpaperScheduleTime
@@ -41,6 +45,7 @@ struct BeijingScheduleSettingsSection: View {
                         label: "浅色模式切换时间", identifier: "settings.schedule.lightTime")
                 timeRow("深色模式", symbol: "moon", minutes: $darkMinutes,
                         label: "深色模式切换时间", identifier: "settings.schedule.darkTime")
+                timeZoneRow
 
                 if selection.light == selection.dark {
                     Label("浅色与深色切换时间不能相同", systemImage: "exclamationmark.triangle")
@@ -66,10 +71,14 @@ struct BeijingScheduleSettingsSection: View {
         }
         .task(id: isScheduleEnabled) { await resizeTimeRows() }
         .onChange(of: isScheduleEnabled) {
+            if !isScheduleEnabled { isShowingTimeZonePicker = false }
             lastScheduled = selection
             appModel.syncWallpaperSchedule()
         }
         .onAppear { lastScheduled = selection }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
+            systemTimeZoneRevision += 1
+        }
         .task(id: selection) {
             let edited = selection
             guard isScheduleEnabled, lastScheduled != edited else { return }
@@ -116,6 +125,59 @@ struct BeijingScheduleSettingsSection: View {
                 .controlSize(.small)
                 .accessibilityLabel(Text(label))
                 .accessibilityIdentifier(identifier)
+        }
+    }
+
+    private var selectedTimeZone: WallpaperScheduleTimeZone {
+        WallpaperScheduleTimeZone(storedIdentifier: timeZoneIdentifier)
+    }
+
+    private var timeZoneRow: some View {
+        let _ = systemTimeZoneRevision
+        let selection = selectedTimeZone
+        let entry = ScheduleTimeZoneCatalog.entry(for: selection.storedIdentifier)
+        let title = selection == .system ? ScheduleTimeZoneCatalog.systemButtonLabel()
+            : entry?.compactButtonLabel() ?? selection.storedIdentifier
+        return HStack(spacing: 8) {
+            Label("时区", systemImage: "globe").font(.body)
+            Spacer(minLength: 8)
+            Menu {
+                timeZoneOption(ScheduleTimeZoneCatalog.systemMenuLabel(), choice: .system)
+                Divider()
+                if case .custom(let id) = selection, entry?.isCommon != true {
+                    timeZoneOption(entry?.menuLabel() ?? id, choice: selection)
+                    Divider()
+                }
+                ForEach(ScheduleTimeZoneCatalog.commonEntries) { common in
+                    timeZoneOption(common.menuLabel(), choice: .custom(common.id))
+                }
+                Divider()
+                Button("更多时区…") { isShowingTimeZonePicker = true }
+            } label: {
+                Text(title).lineLimit(1).truncationMode(.tail)
+            }
+            .controlSize(.small)
+            .fixedSize(horizontal: true, vertical: false)
+            .help(selection == .system ? "当前按系统时区运行：\(ScheduleTimeZoneCatalog.systemDescription())" : "当前固定按「\(title)」运行")
+            .accessibilityLabel("定时切换时区")
+            .accessibilityValue(title)
+            .accessibilityIdentifier("settings.schedule.timeZone")
+            .popover(isPresented: $isShowingTimeZonePicker, arrowEdge: .trailing) {
+                ScheduleTimeZoneSearchPopover(selectedTimeZone: selection, onSelect: selectTimeZone)
+            }
+        }
+    }
+
+    private func timeZoneOption(_ title: String, choice: WallpaperScheduleTimeZone) -> some View {
+        Toggle(title, isOn: Binding(get: { selectedTimeZone == choice }, set: { _ in selectTimeZone(choice) }))
+    }
+
+    private func selectTimeZone(_ choice: WallpaperScheduleTimeZone) {
+        guard choice.storedIdentifier != timeZoneIdentifier else { return }
+        timeZoneIdentifier = choice.storedIdentifier
+        if isScheduleEnabled {
+            lastScheduled = selection
+            appModel.rescheduleWallpaperSchedule()
         }
     }
 

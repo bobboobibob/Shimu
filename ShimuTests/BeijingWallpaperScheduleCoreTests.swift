@@ -309,6 +309,58 @@ struct BeijingWallpaperScheduleCoreTests {
         #expect(f.schedule.isDue(dark))
     }
 
+    @Test("固定时区覆盖系统，系统通知不重复切图，切回跟随后立即重算")
+    func fixedTimeZone() async throws {
+        let f = Fixture()
+        let format = ISO8601DateFormatter()
+        f.now = try #require(format.date(from: "2026-11-28T05:00:00Z"))
+        f.timeZone = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        f.defaults.set("Asia/Shanghai", forKey: BeijingWallpaperSchedulePreference.timeZoneIdentifierKey)
+        let schedule = f.schedule
+        var modes: [SystemAppearanceMode] = []
+        schedule.syncEnabledState { [weak schedule] period in
+            modes.append(period.mode)
+            schedule?.record(URL(fileURLWithPath: "/virtual/wall.jpg"), for: period)
+            return .completed
+        }
+        await schedule.waitUntilIdle()
+        let period = try #require(schedule.currentPeriod)
+        #expect(schedule.effectiveTimeZone.identifier == "Asia/Shanghai")
+        #expect(period.mode == .light)
+        #expect(period.start == format.date(from: "2026-11-28T00:00:00Z"))
+        #expect(period.end == format.date(from: "2026-11-28T13:30:00Z"))
+        #expect(f.dates.last == period.end)
+        f.timeZone = try #require(TimeZone(identifier: "Europe/London"))
+        f.system.post(name: .NSSystemTimeZoneDidChange, object: nil)
+        await schedule.waitUntilIdle()
+        #expect(schedule.effectiveTimeZone.identifier == "Asia/Shanghai")
+        #expect(modes == [.light] && f.dates.last == period.end)
+        f.defaults.set("", forKey: BeijingWallpaperSchedulePreference.timeZoneIdentifierKey)
+        schedule.reschedule()
+        await schedule.waitUntilIdle()
+        #expect(schedule.effectiveTimeZone == f.timeZone)
+        #expect(modes == [.light, .dark])
+        #expect(f.dates.last == format.date(from: "2026-11-28T08:00:00Z"))
+    }
+
+    @Test("显式选择相同系统时区保留完成记录")
+    func sameEffectiveZone() async {
+        let f = Fixture()
+        let schedule = f.schedule
+        var calls = 0
+        schedule.syncEnabledState { [weak schedule] period in
+            calls += 1
+            schedule?.record(URL(fileURLWithPath: "/virtual/wall.jpg"), for: period)
+            return .completed
+        }
+        await schedule.waitUntilIdle()
+        let boundary = f.dates.last
+        f.defaults.set(f.timeZone.identifier, forKey: BeijingWallpaperSchedulePreference.timeZoneIdentifierKey)
+        schedule.reschedule()
+        await schedule.waitUntilIdle()
+        #expect(calls == 1 && f.dates.last == boundary)
+    }
+
     @Test("时区变更重新预约，停止后不再响应")
     func zoneChange() async throws {
         let f = Fixture()

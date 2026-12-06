@@ -1,40 +1,52 @@
 import AppKit
 
-/// 管理北京时间轮换的时段、游标和下一次检查。
+/// 管理本地时间轮换的时段、游标和下一次检查。
 @MainActor
 final class BeijingWallpaperSchedule {
     private let stateKey = "beijingWallpaperScheduleState.v1"
 
-    /// 由北京时间边界确定的半开时段。
+    /// 由本地时间边界确定的半开时段。
     nonisolated struct Period: Sendable, Equatable {
         let mode: SystemAppearanceMode
         let start: Date
         let end: Date
 
-        init(containing date: Date) {
+        init?(
+            containing date: Date,
+            lightTime: WallpaperScheduleTime = .defaultLight,
+            darkTime: WallpaperScheduleTime = .defaultDark,
+            timeZone: TimeZone = .current
+        ) {
+            guard lightTime != darkTime else { return nil }
             var calendar = Calendar(identifier: .gregorian)
-            calendar.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+            calendar.timeZone = timeZone
             let today = calendar.startOfDay(for: date)
-            let morning = calendar.date(bySettingHour: 8, minute: 0, second: 0, of: today)!
-            let evening = calendar.date(bySettingHour: 21, minute: 30, second: 0, of: today)!
-            if date < morning {
-                mode = .dark
-                start = calendar.date(byAdding: .day, value: -1, to: evening)!
-                end = morning
-            } else if date < evening {
-                mode = .light
-                start = morning
-                end = evening
+            let lightFirst = lightTime.minutesSinceMidnight < darkTime.minutesSinceMidnight
+            let first = lightFirst ? lightTime : darkTime
+            let last = lightFirst ? darkTime : lightTime
+            let firstBoundary = first.date(onDayOf: today, timeZone: timeZone)
+            let lastBoundary = last.date(onDayOf: today, timeZone: timeZone)
+            if date < firstBoundary {
+                guard let yesterday = calendar.date(byAdding: .day, value: -1, to: today) else { return nil }
+                mode = lightFirst ? .dark : .light
+                start = last.date(onDayOf: yesterday, timeZone: timeZone)
+                end = firstBoundary
+            } else if date < lastBoundary {
+                mode = lightFirst ? .light : .dark
+                start = firstBoundary
+                end = lastBoundary
             } else {
-                mode = .dark
-                start = evening
-                end = calendar.date(byAdding: .day, value: 1, to: morning)!
+                guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) else { return nil }
+                mode = lightFirst ? .dark : .light
+                start = lastBoundary
+                end = first.date(onDayOf: tomorrow, timeZone: timeZone)
             }
         }
     }
 
     private let defaults: UserDefaults
     private let now: () -> Date
+    private let timeZoneProvider: () -> TimeZone
     typealias TimerScheduler = @MainActor (Date, @escaping @MainActor () -> Void) -> (@MainActor () -> Void)
     private let isReadableFile: (URL) -> Bool
     private let workspaceNotificationCenter: NotificationCenter
@@ -43,6 +55,7 @@ final class BeijingWallpaperSchedule {
     private var cancelTimer: (@MainActor () -> Void)?
     private var wakeObserver: (any NSObjectProtocol)?
     private var clockObserver: (any NSObjectProtocol)?
+    private var timeZoneObserver: (any NSObjectProtocol)?
     private var apply: ((Period) async -> BeijingWallpaperScheduleOutcome)?
     private var isApplyingPeriod = false
     private var checkTask: Task<Void, Never>?
@@ -58,6 +71,7 @@ final class BeijingWallpaperSchedule {
     init(
         defaults: UserDefaults = .standard,
         now: @escaping () -> Date = Date.init,
+        timeZoneProvider: @escaping () -> TimeZone = { .current },
         isReadableFile: @escaping (URL) -> Bool = { FileManager.default.isReadableFile(atPath: $0.path) },
         workspaceNotificationCenter: NotificationCenter = NSWorkspace.shared.notificationCenter,
         systemNotificationCenter: NotificationCenter = .default,
@@ -65,6 +79,7 @@ final class BeijingWallpaperSchedule {
     ) {
         self.defaults = defaults
         self.now = now
+        self.timeZoneProvider = timeZoneProvider
         self.isReadableFile = isReadableFile
         self.workspaceNotificationCenter = workspaceNotificationCenter
         self.systemNotificationCenter = systemNotificationCenter
@@ -83,17 +98,29 @@ final class BeijingWallpaperSchedule {
     /// 定时开关的当前值。
     var isEnabled: Bool { BeijingWallpaperSchedulePreference.isEnabled(in: defaults) }
 
-    /// 当前北京时间所属的时段。
-    var currentPeriod: Period { Period(containing: now()) }
+    var lightTime: WallpaperScheduleTime { BeijingWallpaperSchedulePreference.lightTime(in: defaults) }
+    var darkTime: WallpaperScheduleTime { BeijingWallpaperSchedulePreference.darkTime(in: defaults) }
+    var hasTimeConflict: Bool { lightTime == darkTime }
+    var currentPeriod: Period? { period(at: now()) }
+
+    private func period(at date: Date) -> Period? {
+        Period(containing: date, lightTime: lightTime, darkTime: darkTime, timeZone: timeZoneProvider())
+    }
 
     /// 判断指定时段是否仍需执行。
     func isDue(_ period: Period) -> Bool {
-        isEnabled && period == currentPeriod && !hasCompleted(period)
+        guard isEnabled, let currentPeriod else { return false }
+        return currentPeriod.start == period.start && currentPeriod.mode == period.mode && !hasCompleted(period)
     }
 
     /// 检查持久化的完成时间。
     func hasCompleted(_ period: Period) -> Bool {
-        defaults.dictionary(forKey: stateKey)?["periodStart"] as? Date == period.start
+        guard let state = defaults.dictionary(forKey: stateKey),
+              state["periodStart"] as? Date == period.start else { return false }
+        if let mode = state["periodMode"] as? String { return mode == period.mode.rawValue }
+        // 旧版只保存固定北京时间的起点，按旧规则识别它完成的是哪种外观。
+        guard let legacyZone = TimeZone(identifier: "Asia/Shanghai") else { return false }
+        return Period(containing: period.start, timeZone: legacyZone)?.mode == period.mode
     }
 
     /// 按图库顺序挑选分组内下一张可读取的壁纸。
@@ -113,6 +140,7 @@ final class BeijingWallpaperSchedule {
     func record(_ url: URL, for period: Period) {
         var state = defaults.dictionary(forKey: stateKey) ?? [:]
         state["periodStart"] = period.start
+        state["periodMode"] = period.mode.rawValue
         state[period.mode.rawValue] = url.path
         defaults.set(state, forKey: stateKey)
     }
@@ -138,6 +166,20 @@ final class BeijingWallpaperSchedule {
         clockObserver = systemNotificationCenter.addObserver(
             forName: .NSSystemClockDidChange, object: nil, queue: .main, using: refresh
         )
+        timeZoneObserver = systemNotificationCenter.addObserver(
+            forName: .NSSystemTimeZoneDidChange, object: nil, queue: .main, using: refresh
+        )
+        requestCheck()
+    }
+
+    func reschedule() {
+        guard isEnabled else { stop(); return }
+        guard !hasTimeConflict else {
+            cancelTimer?()
+            cancelTimer = nil
+            resetRetries()
+            return
+        }
         requestCheck()
     }
 
@@ -170,7 +212,7 @@ final class BeijingWallpaperSchedule {
             needsRecheck = false
             cancelTimer?()
             cancelTimer = nil
-            let period = currentPeriod
+            guard let period = currentPeriod else { resetRetries(); return }
             if retryPeriodStart != period.start {
                 resetRetries()
                 retryPeriodStart = period.start
@@ -183,7 +225,8 @@ final class BeijingWallpaperSchedule {
             guard isEnabled else { return }
             if needsRecheck { continue }
             let date = now()
-            let fireDate = Period(containing: date) == period
+            guard let latest = self.period(at: date) else { resetRetries(); return }
+            let fireDate = latest == period
                 ? nextFireDate(after: outcome, at: date, end: period.end)
                 : date
             cancelTimer = scheduleTimer(fireDate) { [weak self] in self?.requestCheck() }
@@ -224,6 +267,8 @@ final class BeijingWallpaperSchedule {
         cancelTimer = nil
         if let wakeObserver { workspaceNotificationCenter.removeObserver(wakeObserver) }
         if let clockObserver { systemNotificationCenter.removeObserver(clockObserver) }
+        if let timeZoneObserver { systemNotificationCenter.removeObserver(timeZoneObserver) }
+        timeZoneObserver = nil
         wakeObserver = nil
         clockObserver = nil
         resetRetries()

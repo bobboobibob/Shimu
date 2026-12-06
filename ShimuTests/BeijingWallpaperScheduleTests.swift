@@ -3,7 +3,7 @@ import Testing
 @testable import Shimu
 
 @MainActor
-@Suite("北京时间轮换与原有外观联动")
+@Suite("本地定时轮换与外观联动")
 struct BeijingWallpaperScheduleTests {
     private final class Fixture {
         let suite = UUID().uuidString
@@ -35,7 +35,8 @@ struct BeijingWallpaperScheduleTests {
             defaults.set(true, forKey: BeijingWallpaperSchedulePreference.key)
             let date = ISO8601DateFormatter().date(from: "2026-11-28T09:00:00+08:00")!
             schedule = BeijingWallpaperSchedule(
-                defaults: defaults, now: { date }, isReadableFile: { _ in true },
+                defaults: defaults, now: { date },
+                timeZoneProvider: { TimeZone(identifier: "Asia/Shanghai")! }, isReadableFile: { _ in true },
                 workspaceNotificationCenter: NotificationCenter(), systemNotificationCenter: NotificationCenter(),
                 scheduleTimer: { _, _ in {} }
             )
@@ -63,7 +64,8 @@ struct BeijingWallpaperScheduleTests {
 
         func loadLibrary() async { await model.selectWallpaperFolder(at: folder) }
         func run() async -> BeijingWallpaperScheduleOutcome {
-            await model.applyScheduledWallpaper(for: schedule.currentPeriod)
+            guard let period = schedule.currentPeriod else { return .blocked }
+            return await model.applyScheduledWallpaper(for: period)
         }
 
         isolated deinit { defaults.removePersistentDomain(forName: suite) }
@@ -134,9 +136,10 @@ struct BeijingWallpaperScheduleTests {
     }
 
     @Test("手动外观授权成功后恢复定时")
-    func authorizationRecovers() async {
+    func authorizationRecovers() async throws {
         // Given
         let f = Fixture()
+        let period = try #require(f.schedule.currentPeriod)
         await f.loadLibrary()
         f.appearance.currentModeToReturn = .dark
         f.explanation.hasExplained = false
@@ -147,34 +150,36 @@ struct BeijingWallpaperScheduleTests {
         await f.model.confirmAppearanceAutomationExplanation()
         await f.schedule.waitUntilIdle()
         // Then
-        #expect(f.schedule.hasCompleted(f.schedule.currentPeriod))
+        #expect(f.schedule.hasCompleted(period))
         #expect(f.model.scheduledFailureMessage == nil)
     }
 
     @Test("同图全屏一致才跳过写入", arguments: [true, false])
-    func sameWallpaper(matches: Bool) async {
+    func sameWallpaper(matches: Bool) async throws {
         // Given
         let f = Fixture(selected: 0)
+        let period = try #require(f.schedule.currentPeriod)
         f.screensMatch = matches
         await f.loadLibrary()
         // When
         #expect(await f.run() == .completed)
         // Then
         #expect(f.applier.applyCalls == (matches ? [] : [f.items[0].url]))
-        #expect(f.schedule.hasCompleted(f.schedule.currentPeriod))
+        #expect(f.schedule.hasCompleted(period))
     }
 
     @Test("值守期间暂缓，退出后按当前时段补切")
-    func standby() async {
+    func standby() async throws {
         // Given
         let f = Fixture()
+        let period = try #require(f.schedule.currentPeriod)
         f.suspended = true
         await f.loadLibrary()
         f.model.syncWallpaperSchedule()
         await f.schedule.waitUntilIdle()
         #expect(await f.run() == .suspended)
         #expect(f.applier.applyCalls.isEmpty && f.appearance.setModeCalls.isEmpty)
-        #expect(!f.schedule.hasCompleted(f.schedule.currentPeriod))
+        #expect(!f.schedule.hasCompleted(period))
         // When
         f.suspended = false
         f.model.checkWallpaperScheduleIfNeeded()
@@ -184,9 +189,10 @@ struct BeijingWallpaperScheduleTests {
     }
 
     @Test("忙时不覆盖排队的手动请求")
-    func busy() async {
+    func busy() async throws {
         // Given
         let f = Fixture()
+        let period = try #require(f.schedule.currentPeriod)
         await f.loadLibrary()
         let gate = AsyncGate()
         f.applier.applyHandler = { _ in await gate.wait(); return .success }
@@ -199,13 +205,14 @@ struct BeijingWallpaperScheduleTests {
         await manual.value
         // Then
         #expect(f.applier.applyCalls == [f.items[1].url, f.items[3].url])
-        #expect(!f.schedule.hasCompleted(f.schedule.currentPeriod))
+        #expect(!f.schedule.hasCompleted(period))
     }
 
     @Test("写入中关闭开关或开始值守不落盘", arguments: [true, false])
-    func interrupted(disable: Bool) async {
+    func interrupted(disable: Bool) async throws {
         // Given
         let f = Fixture()
+        let period = try #require(f.schedule.currentPeriod)
         await f.loadLibrary()
         let gate = AsyncGate()
         f.applier.applyHandler = { _ in await gate.wait(); return .success }
@@ -221,15 +228,16 @@ struct BeijingWallpaperScheduleTests {
         await gate.open()
         // Then
         #expect(await applying.value == (disable ? .completed : .suspended))
-        #expect(!f.schedule.hasCompleted(f.schedule.currentPeriod))
+        #expect(!f.schedule.hasCompleted(period))
         #expect(f.model.scheduledFailureMessage == nil)
     }
 
     @Test("重启时读取不到桌面则恢复选中态，已读到的手动选择优先", arguments: [nil, 3] as [Int?])
-    func restoresSelection(selected: Int?) async {
+    func restoresSelection(selected: Int?) async throws {
         // Given
         let f = Fixture(selected: selected)
-        f.schedule.record(f.items[0].url, for: f.schedule.currentPeriod)
+        let period = try #require(f.schedule.currentPeriod)
+        f.schedule.record(f.items[0].url, for: period)
         // When
         await f.model.restoreWallpaperLibraryIfNeeded()
         // Then
@@ -238,10 +246,11 @@ struct BeijingWallpaperScheduleTests {
     }
 
     @Test("退出期间外观变化仍执行原有启动跟随")
-    func followsOfflineAppearance() async {
+    func followsOfflineAppearance() async throws {
         // Given
         let f = Fixture(selected: 0)
-        f.schedule.record(f.items[0].url, for: f.schedule.currentPeriod)
+        let period = try #require(f.schedule.currentPeriod)
+        f.schedule.record(f.items[0].url, for: period)
         f.appearance.currentModeToReturn = .dark
         // When
         await f.model.restoreWallpaperLibraryIfNeeded()
@@ -250,9 +259,10 @@ struct BeijingWallpaperScheduleTests {
     }
 
     @Test("启动补切失败时保留原有启动跟随")
-    func fallbackOnDenial() async {
+    func fallbackOnDenial() async throws {
         // Given
         let f = Fixture()
+        let period = try #require(f.schedule.currentPeriod)
         f.appearance.currentModeToReturn = .dark
         f.appearance.setModeErrorToThrow = .permissionDenied
         // When
@@ -260,7 +270,7 @@ struct BeijingWallpaperScheduleTests {
         // Then
         #expect(f.applier.applyCalls == [f.items[2].url])
         #expect(f.model.appearanceError == nil && f.model.scheduledFailureMessage != nil)
-        #expect(!f.schedule.hasCompleted(f.schedule.currentPeriod))
+        #expect(!f.schedule.hasCompleted(period))
         f.model.syncWallpaperSchedule()
         await f.schedule.waitUntilIdle()
         #expect(f.appearance.setModeCalls == [.light])
@@ -281,5 +291,26 @@ struct BeijingWallpaperScheduleTests {
         #expect(f.model.scheduledFailureMessage == nil)
         await f.model.applyWallpaper(at: f.items[1].url)
         #expect(f.applier.applyCalls == [f.items[1].url])
+    }
+
+    @Test("冲突清除调度失败，解除后立即应用新的深色时段")
+    func recoverFromConflict() async throws {
+        let f = Fixture()
+        f.model.syncWallpaperSchedule()
+        await f.schedule.waitUntilIdle()
+        #expect(f.model.scheduledFailureMessage != nil)
+        f.defaults.set(480, forKey: BeijingWallpaperSchedulePreference.darkMinutesKey)
+        f.model.rescheduleWallpaperSchedule()
+        await f.schedule.waitUntilIdle()
+        await f.loadLibrary()
+        #expect(f.model.scheduledFailureMessage == nil)
+        #expect(f.applier.applyCalls.isEmpty)
+        f.defaults.set(1200, forKey: BeijingWallpaperSchedulePreference.lightMinutesKey)
+        f.model.rescheduleWallpaperSchedule()
+        await f.schedule.waitUntilIdle()
+        let period = try #require(f.schedule.currentPeriod)
+        #expect(period.mode == .dark)
+        #expect(f.schedule.hasCompleted(period))
+        #expect(f.applier.applyCalls == [f.items[2].url])
     }
 }

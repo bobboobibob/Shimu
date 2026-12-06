@@ -9,58 +9,58 @@ struct AppSettingsView: View {
     @AppStorage(WallpaperAllSpacesPreference.key)
     private var isAllSpacesEnabled = WallpaperAllSpacesPreference.defaultValue
 
-    private static let appearanceSettingsURL = URL(
-        string: "x-apple.systempreferences:com.apple.Appearance-Settings.extension"
-    )
-    private static let followToggleTitle: LocalizedStringKey = "壁纸与深浅色外观联动"
-
     var body: some View {
-        Form {
+        VStack(alignment: .leading, spacing: 16) {
+            SettingsSectionCard("外观与壁纸") {
+                SettingsToggleRow(title: "壁纸与深浅色外观联动", subtitle: "右键壁纸可设为浅色或深色专用",
+                                  isOn: $isAppearanceFollowEnabled)
+                    .help("右键壁纸可设为浅色或深色专用；系统或手动切外观时自动应用对应分组壁纸")
+                Divider().padding(.horizontal, 12)
+                BeijingScheduleSettingsSection()
+                Divider().padding(.horizontal, 12)
+                Button(action: openAppearanceSettings) {
+                    HStack {
+                        Text("系统外观设置")
+                        Spacer()
+                        Image(systemName: "arrow.up.forward")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                    }
+                    .padding(12)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("打开系统外观设置")
+                .accessibilityIdentifier("settings.appearance.open")
+            }
+
+            SettingsSectionCard("多桌面空间") {
+                SettingsToggleRow(title: "进入空间时同步壁纸", isOn: $isSynchronizationEnabled)
+                Divider().padding(.horizontal, 12)
+                SettingsToggleRow(title: "换壁纸时应用到所有空间", subtitle: "会短暂重启系统壁纸服务，桌面可能微闪",
+                                  isOn: $isAllSpacesEnabled)
+                    .help("等同于系统设置中的「在所有空间中显示」；换壁纸约 1 秒后会重启系统壁纸服务")
+                    .accessibilityIdentifier("settings.allSpaces.toggle")
+            }
+
             LaunchAtLoginSettingsSection()
-
-            BeijingScheduleSettingsSection()
-
-            Section("外观跟随") {
-                Toggle(
-                    Self.followToggleTitle,
-                    isOn: $isAppearanceFollowEnabled
-                )
-                .accessibilityLabel(Text(Self.followToggleTitle))
-
-                Text("在壁纸库中右键壁纸，勾选「用于浅色外观」或「用于深色外观」。每种外观都可选多张。点选只勾了一种外观的壁纸，系统会随之切换外观。系统切换外观时，若当前壁纸适用就继续使用，否则优先换回该外观上次用过的壁纸。")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Button("打开系统外观设置", action: openAppearanceSettings)
-                    .accessibilityIdentifier("settings.appearance.open")
-            }
-
-            Section("桌面空间同步") {
-                Toggle(
-                    "进入桌面空间时自动同步壁纸",
-                    isOn: $isSynchronizationEnabled
-                )
-
-                Toggle(
-                    "换壁纸时应用到所有桌面空间",
-                    isOn: $isAllSpacesEnabled
-                )
-                .accessibilityIdentifier("settings.allSpaces.toggle")
-
-                Text("效果等同于在系统设置中打开「在所有空间中显示」，切到其他桌面时不再看到旧壁纸。时幕会在换壁纸约 1 秒后重启系统壁纸服务，桌面可能闪一下。若 macOS 更新后不再适用，时幕会停止修改，只在进入桌面空间时同步。")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
         }
-        .formStyle(.grouped)
-        .scenePadding()
-        .frame(width: 420)
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .padding(.bottom, 16)
+        .frame(width: 380)
+        .fixedSize(horizontal: false, vertical: true)
+        .background { SettingsWindowBackdrop() }
+        .background {
+            SettingsWindowConfigurator(title: "时幕设置")
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
     }
 
     private func openAppearanceSettings() {
-        guard let url = Self.appearanceSettingsURL else { return }
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.Appearance-Settings.extension") else { return }
         openURL(url)
     }
 }

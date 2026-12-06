@@ -187,10 +187,16 @@ final class ShimuAppModel {
     /// 同步定时开关；关闭时释放监听并清除提示。
     func syncWallpaperSchedule() {
         guard let wallpaperSchedule else { return }
-        if !wallpaperSchedule.isEnabled { scheduledFailureMessage = nil }
+        if !wallpaperSchedule.isEnabled || wallpaperSchedule.hasTimeConflict { scheduledFailureMessage = nil }
         wallpaperSchedule.syncEnabledState { [weak self] period in
             await self?.applyScheduledWallpaper(for: period) ?? .completed
         }
+    }
+
+    func rescheduleWallpaperSchedule() {
+        syncWallpaperSchedule()
+        guard let wallpaperSchedule, wallpaperSchedule.isEnabled else { return }
+        wallpaperSchedule.reschedule()
     }
 
     /// 图库、外观权限或值守状态变化后重新判断当前时段。
@@ -372,8 +378,7 @@ final class ShimuAppModel {
         guard requestID == wallpaperLibraryRequestID, case .loaded = state else { return }
         await refreshSystemAppearance()
         guard requestID == wallpaperLibraryRequestID, appearanceError == nil else { return }
-        if let wallpaperSchedule, wallpaperSchedule.isEnabled {
-            let period = wallpaperSchedule.currentPeriod
+        if let wallpaperSchedule, wallpaperSchedule.isEnabled, let period = wallpaperSchedule.currentPeriod {
             if wallpaperSchedule.isDue(period) {
                 // Start through the scheduler so a failed startup attempt also observes its retry budget.
                 syncWallpaperSchedule()

@@ -66,9 +66,23 @@ struct ShimuApp: App {
         }
         .menuBarExtraStyle(.window)
 
-        Settings {
+        settingsScene
+    }
+
+    private var settingsScene: some Scene {
+        if #available(macOS 15, *) {
+            return Settings {
+                AppSettingsView()
+                    .environment(appModel)
+                    .windowMinimizeBehavior(.disabled)
+            }
+            .windowResizability(.contentSize)
+            .restorationBehavior(.disabled)
+        }
+        return Settings {
             AppSettingsView()
                 .environment(appModel)
         }
+        .windowResizability(.contentSize)
     }
 }

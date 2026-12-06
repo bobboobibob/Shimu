@@ -7,8 +7,8 @@ struct LaunchAtLoginSettingsSection: View {
     var body: some View {
         @Bindable var model = model
 
-        Section("通用") {
-            Toggle("登录时自动启动", isOn: requestedEnabled)
+        SettingsSectionCard("通用") {
+            SettingsToggleRow(title: "登录时自动启动", isOn: requestedEnabled)
                 .accessibilityIdentifier("settings.launchAtLogin.toggle")
         }
         .onAppear(perform: model.refresh)

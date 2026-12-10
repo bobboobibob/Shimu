@@ -1,8 +1,18 @@
-# 时幕 Shimu
+<p align="center">
+  <img src="Docs/images/shimu-icon.png" width="84" height="84" alt="时幕 Shimu 应用图标" />
+</p>
 
-**简体中文** · [English](README_EN.md)
+<h1 align="center">时幕 Shimu</h1>
 
-[![GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE) ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black) [![CI](https://github.com/bobboobibob/Shimu/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/bobboobibob/Shimu/actions/workflows/ci.yml)
+<p align="center">
+  <strong>简体中文</strong> · <a href="README_EN.md">English</a>
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="GPL-3.0" /></a>
+  <img src="https://img.shields.io/badge/macOS-14%2B-black" alt="macOS 14+" />
+  <a href="https://github.com/bobboobibob/Shimu/actions/workflows/ci.yml"><img src="https://github.com/bobboobibob/Shimu/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
+</p>
 
 时幕是一个原生 macOS 菜单栏工具。你可以从本地图库换壁纸，让壁纸与系统深浅色同步，也可以在长时间运行本地 AI 任务时调暗屏幕、保持桌面会话可用。
 

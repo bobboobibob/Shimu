@@ -10,6 +10,12 @@ plist="$app/Contents/Info.plist"
 [[ "$(lipo -archs "$app/Contents/MacOS/Shimu")" == arm64 ]]
 cmp LICENSE "$app/Contents/Resources/LICENSE"
 
+icon_file=$(plutil -extract CFBundleIconFile raw "$plist")
+[[ -n "$icon_file" ]]
+[[ "$icon_file" == *.icns ]] || icon_file="${icon_file}.icns"
+[[ -s "$app/Contents/Resources/$icon_file" ]]
+[[ -s "$app/Contents/Resources/Assets.car" ]]
+
 codesign --verify --deep --strict --verbose=2 "$app"
 codesign -dvv "$app" 2>&1 | grep -Fx 'Signature=adhoc'
 expected=$(plutil -convert json -o - Shimu/Resources/Shimu.entitlements | jq -ceS .)

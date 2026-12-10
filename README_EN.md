@@ -1,8 +1,18 @@
-# Shimu 时幕
+<p align="center">
+  <img src="Docs/images/shimu-icon.png" width="84" height="84" alt="Shimu app icon" />
+</p>
 
-[简体中文](README.md) · **English**
+<h1 align="center">Shimu 时幕</h1>
 
-[![GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE) ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black) [![CI](https://github.com/bobboobibob/Shimu/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/bobboobibob/Shimu/actions/workflows/ci.yml)
+<p align="center">
+  <a href="README.md">简体中文</a> · <strong>English</strong>
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="GPL-3.0" /></a>
+  <img src="https://img.shields.io/badge/macOS-14%2B-black" alt="macOS 14+" />
+  <a href="https://github.com/bobboobibob/Shimu/actions/workflows/ci.yml"><img src="https://github.com/bobboobibob/Shimu/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
+</p>
 
 Shimu is a native macOS menu bar app for your local wallpaper library. Match wallpapers to Light and Dark appearances, rotate them on a schedule, or dim your displays while a local AI task needs an awake, unlocked desktop. The app interface is in Simplified Chinese.
 
